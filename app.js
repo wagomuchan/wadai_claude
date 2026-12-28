@@ -1,0 +1,705 @@
+const KEY="wadai_v1";
+const RELS=["家族","友達","恋人","職場","初対面"];
+const MOODS=["笑える","ゆるい","深い","ドキドキ"];
+const TAGS=["食べ物","恋愛","思い出","もしも","価値観","くだらない","趣味","家族","仕事・学校","旅行","未来","ひみつ","エンタメ","暮らし","自分","対決"];
+
+//育てるボタン
+const SODATE=[
+    ["予想つき", t => t+" 相手の答えを先に予想してから聞こう"],
+    ["逆にする", t => "「"+t+"」で、いちばん選ばなさそうなのは？"],
+    ["一言しばり", t => t+" ただし一言で答えて、理由は当ててもらう"],
+    ["10年前なら", t => t+" 10年前の自分ならなんて答える？"],
+    ["全員で1つ", t => t+" 全員で相談して1つに決めるなら？"]
+];
+
+const app=document.getElementById("app");
+let save_ok=true;
+let osirase="";
+let data=load_data();
+
+
+function load_data()
+{
+    const kara={accounts:[],rooms:[],topics:[]};
+    try{
+        const d=JSON.parse(localStorage.getItem(KEY));
+        if(d && Array.isArray(d.accounts) && Array.isArray(d.rooms) && Array.isArray(d.topics)){
+            return d;
+        }
+    }catch(e){
+        console.warn(e);
+    }
+    return kara;
+}
+
+function save_data()
+{
+    try{
+        localStorage.setItem(KEY,JSON.stringify(data));
+        save_ok=true;
+    }catch(e){
+        save_ok=false;//プライベートモードとか
+    }
+}//finished
+
+function make_id()
+{
+    return Date.now().toString(36)+Math.random().toString(36).slice(2,8);
+}
+
+//文字はtextContentだけ!!
+function el(tag, cls, text, onclick)
+{
+    const e=document.createElement(tag);
+    if(cls){ e.className=cls; }
+    if(text!==undefined){ e.textContent=text; }
+    if(onclick){ e.onclick=onclick; }
+    if(tag==="button"){ e.type="button"; }
+    return e;
+}
+
+function add(oya, ...kids)
+{
+    for(const k of kids){
+        if(k){ oya.append(k); }
+    }
+    return oya;
+}
+
+function go(hash)
+{
+    if(location.hash==="#"+hash){
+        render();
+    }else{
+        location.hash=hash;
+    }
+}
+
+function find_id(r, id)
+{
+    return r.find(x => x.id===id);
+}
+
+function find_topic(id)
+{
+    return find_id(TOPICS,id) || find_id(data.topics,id);
+}
+
+//KIDS→TOPICS 親が盛り上がるまで出さない
+function build_kids()
+{
+    const n=TOPICS.length;
+    for(let i=0;i<n;i++){
+        const o=TOPICS[i];
+        (KIDS[o.id] || []).forEach((text,k) => {
+            TOPICS.push({id:o.id+"-"+(k+1),oya:o.id,text:text,tags:o.tags,mood:o.mood,rel:o.rel,next:[]});
+        });
+    }
+}
+
+//"12-20"〜"01-07" みたいな年またぎあり
+function is_season(t)
+{
+    if(!t.from){
+        return true;
+    }
+    const d=new Date();
+    const now=String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");
+    if(t.from<=t.to){
+        return t.from<=now && now<=t.to;
+    }
+    return t.from<=now || now<=t.to;
+}
+
+function mood_class(t)
+{
+    return "m"+Math.max(0,MOODS.indexOf(t.mood));
+}//finished
+
+
+
+//----- 話題えらび -----
+
+function is_ok_topic(t, room)
+{
+    if(is_season(t)===false){
+        return false;
+    }
+    if(t.oya && room.open.includes(t.oya)===false){
+        return false;
+    }
+    for(const r of room.rels){
+        if(t.rel.includes(r)===false){
+            return false;
+        }
+    }
+    return true;
+}
+
+function get_pool(room)
+{
+    const mine=data.topics.filter(t => t.account===room.account);
+    return TOPICS.concat(mine).filter(t => is_ok_topic(t,room));
+}
+
+function cul_score(t, room)
+{
+    let sum=0;
+    for(const tag of t.tags){
+        sum+=room.tags[tag] || 0;
+    }
+    sum=sum/t.tags.length;
+    sum+=(room.moods[t.mood] || 0)*0.6;
+    //return sum;
+    //↑ずっと同じ話題 重みにする
+    const w=Math.exp(Math.max(-4,Math.min(4,sum*0.45)));
+    return (t.account || t.oya || t.from) ? w*3 : w;//新しいの優先
+}
+
+function pick_omomi(r, f)
+{
+    let sum=0;
+    for(const t of r){ sum+=f(t); }
+    let x=Math.random()*sum;
+    for(const t of r){
+        x-=f(t);
+        if(x<=0){ return t; }
+    }
+    return r[r.length-1];
+}
+
+function shuffle(r)
+{
+    for(let i=r.length-1;i>0;i=i-1){
+        const k=Math.floor(Math.random()*(i+1));
+        const tmp=r[i];
+        r[i]=r[k];
+        r[k]=tmp;
+    }
+    return r;
+}
+
+function make_cards(room)
+{
+    const pool=get_pool(room);
+    let nokori=pool.filter(t => room.seen.includes(t.id)===false);
+    if(nokori.length<3){
+        //一周した 直前の3枚だけ残す
+        room.seen=room.seen.slice(-3);
+        nokori=pool.filter(t => room.seen.includes(t.id)===false);
+    }
+    const cards=[];
+    while(cards.length<3 && nokori.length>0){
+        //同じジャンル並べない
+        const used=cards.map(t => t.tags[0]);
+        let r=nokori.filter(t => used.includes(t.tags[0])===false);
+        if(r.length===0){ r=nokori; }
+
+        let t;
+        if(cards.length===2){
+            //3枚目は冒険 あまり出てないやつ
+            const min=Math.min(...r.map(x => room.shown[x.tags[0]] || 0));
+            r=r.filter(x => (room.shown[x.tags[0]] || 0)===min);
+            t=r[Math.floor(Math.random()*r.length)];
+        }else{
+            t=pick_omomi(r, x => cul_score(x,room));
+        }
+        cards.push(t);
+        nokori=nokori.filter(x => x!==t);
+    }
+    for(const t of cards){
+        room.seen.push(t.id);
+        room.shown[t.tags[0]]=(room.shown[t.tags[0]] || 0)+1;
+    }
+    room.cards=shuffle(cards.map(t => t.id));
+    room.now=null;
+    save_data();
+}
+
+function learn(room, t, x)
+{
+    for(const tag of t.tags){
+        room.tags[tag]=(room.tags[tag] || 0)+x;
+    }
+    room.moods[t.mood]=(room.moods[t.mood] || 0)+x;
+}
+
+function choose_topic(room, id)
+{
+    for(const c of room.cards){
+        const t=find_topic(c);
+        if(!t){ continue; }
+        learn(room, t, c===id ? 1 : -0.3);
+        if(c===id && t.account){ t.picks++; }
+    }
+    room.now=id;
+    room.count++;
+    save_data();
+    render();
+}
+
+function pass_cards(room)
+{
+    for(const c of room.cards){
+        const t=find_topic(c);
+        if(t){ learn(room,t,-0.3); }
+    }
+    make_cards(room);
+    render();
+}
+
+function rate_topic(room, t, x)
+{
+    learn(room,t,x);
+    if(x>0 && t.account){ t.hits++; }
+    if(x>0 && KIDS[t.id] && room.open.includes(t.id)===false){
+        room.open.push(t.id);
+        osirase="盛り上がったから、近い話題が"+KIDS[t.id].length+"つ増えたよ";
+    }
+    make_cards(room);
+    render();
+}//finished
+
+
+//----- 画面 -----
+
+function make_top(text, hash)
+{
+    const d=el("div","top");
+    add(d, el("button","plain",text,() => go(hash)));
+    return d;
+}
+
+function make_input(id, name, value, max)
+{
+    const l=el("label","head",name);
+    l.htmlFor=id;
+    const i=el("input");
+    i.type="text";
+    i.id=id;
+    i.maxLength=max;
+    i.value=value;
+    return [l,i];
+}
+
+function make_checks(names, on, type, title)
+{
+    const box=el("div","checks");
+    box.setAttribute("role","group");
+    box.setAttribute("aria-label",title);
+    for(const n of names){
+        const l=el("label");
+        const i=el("input");
+        i.type=type;
+        i.name=title;
+        i.value=n;
+        i.checked=on.includes(n);
+        add(box, add(l, i, el("span","",n)));
+    }
+    return box;
+}
+
+function get_checks(box)
+{
+    return [...box.querySelectorAll("input:checked")].map(i => i.value);
+}
+
+function show_home()
+{
+    add(app, el("h1","","わだい育て"),
+        el("p","sub","3択で選ぶほど、その相手に合った話題が出てくる。"));
+    if(data.accounts.length>0){
+        add(app, el("h2","","アカウント"));
+        const ul=el("ul","list");
+        for(const a of data.accounts){
+            const n=data.rooms.filter(r => r.account===a.id).length;
+            const b=el("button","","",() => go("account/"+a.id));
+            add(b, el("b","",a.name), el("span","sub","トークルーム "+n));
+            add(ul, add(el("li"),b));
+        }
+        add(app,ul);
+    }
+    const f=el("form");
+    const [l,i]=make_input("name","新しいアカウントの名前","",20);
+    i.placeholder="輪ゴムちゃん";
+    const b=el("button","main","アカウントを作る");
+    b.type="submit";
+    f.onsubmit=e => {
+        e.preventDefault();
+        const name=i.value.trim();
+        if(name===""){
+            i.focus();
+            return;
+        }
+        const a={id:make_id(),name:name};
+        data.accounts.push(a);
+        save_data();
+        go("account/"+a.id);
+    };
+    add(app, add(f,l,i,add(el("div","btns"),b)));
+}//finished
+
+function show_account(a)
+{
+    add(app, make_top("アカウント一覧",""), el("h1","",a.name));
+    const rooms=data.rooms.filter(r => r.account===a.id);
+    add(app, el("h2","","トークルーム"));
+    if(rooms.length===0){
+        add(app, el("p","sub","話す相手ごとに部屋を作ろう。好みは部屋ごとに覚えるよ。"));
+    }else{
+        const ul=el("ul","list");
+        for(const r of rooms){
+            const b=el("button","","",() => go("room/"+r.id));
+            add(b, el("b","",r.name), el("span","sub",r.rels.join("・")+" / "+r.count+"回トーク"));
+            add(ul, add(el("li"),b));
+        }
+        add(app,ul);
+    }
+    const n=data.topics.filter(t => t.account===a.id).length;
+    add(app, add(el("div","btns"),
+        el("button","main","トークルームを作る",() => go("newroom/"+a.id)),
+        el("button","","育てた話題（"+n+"）",() => go("tree/"+a.id))));
+
+    add(app, el("h2","","アカウントの設定"));
+    add(app, add(el("div","btns"),
+        el("button","","名前を変える",() => {
+            const s=prompt("新しい名前",a.name);
+            if(s && s.trim()!==""){
+                a.name=s.trim().slice(0,20);
+                save_data();
+                render();
+            }
+        }),
+        el("button","","アカウントを消す",() => {
+            if(confirm("「"+a.name+"」と、トークルーム・育てた話題を全部消す？元には戻せないよ。")===false){
+                return;
+            }
+            data.accounts=data.accounts.filter(x => x!==a);
+            data.rooms=data.rooms.filter(r => r.account!==a.id);
+            data.topics=data.topics.filter(t => t.account!==a.id);
+            save_data();
+            go("");
+        })));
+}
+
+//新規と編集いっしょ
+function show_room_form(a, room)
+{
+    add(app, make_top("もどる", room ? "room/"+room.id : "account/"+a.id),
+        el("h1","", room ? "トークルームの設定" : "トークルームを作る"));
+    const f=el("form");
+    const [l,i]=make_input("name","部屋の名前", room ? room.name : "",30);
+    i.placeholder="妹と母";
+    const box=make_checks(RELS, room ? room.rels : [], "checkbox","相手との関係");
+    const err=el("p","err");
+    err.setAttribute("role","alert");
+    const b=el("button","main", room ? "保存する" : "この部屋で話す");
+    b.type="submit";
+    f.onsubmit=e => {
+        e.preventDefault();
+        const name=i.value.trim();
+        const rels=get_checks(box);
+        if(name===""){
+            err.textContent="部屋の名前を入れてね";
+            i.focus();
+            return;
+        }
+        if(rels.length===0){
+            err.textContent="相手との関係を1つ以上選んでね";
+            return;
+        }
+        if(room){
+            room.name=name;
+            room.rels=rels;
+            make_cards(room);
+            go("room/"+room.id);
+            return;
+        }
+        const r={id:make_id(),account:a.id,name:name,rels:rels,tags:{},moods:{},shown:{},seen:[],open:[],cards:[],now:null,count:0};
+        data.rooms.push(r);
+        make_cards(r);
+        location.replace("#room/"+r.id);
+    };
+    add(f, l, i, el("p","head","相手との関係（いくつでも）"), box, err, add(el("div","btns"),b));
+    if(room){
+        add(f.lastChild, el("button","","部屋を消す",() => {
+            if(confirm("「"+room.name+"」を消す？覚えた好みも消えるよ。")===false){
+                return;
+            }
+            data.rooms=data.rooms.filter(r => r!==room);
+            save_data();
+            go("account/"+a.id);
+        }));
+    }
+    add(app,f);
+}//finished
+
+function get_mark(t)
+{
+    if(t.account){ return " / 育てた話題"; }
+    if(t.oya){ return " / 増えた話題"; }
+    if(t.from){ return " / いまの時期"; }
+    return "";
+}
+
+async function share_topic(t, b)
+{
+    //自作は文だけ送る
+    let url=location.href.split("#")[0];
+    if(!t.account){ url+="#share/"+t.id; }
+    try{
+        if(navigator.share){
+            await navigator.share({title:"わだい育て",text:t.text,url:url});
+        }else{
+            await navigator.clipboard.writeText(t.text+"\n"+url);
+            b.textContent="コピーしたよ";
+        }
+    }catch(e){
+        if(e.name!=="AbortError"){ b.textContent="送れなかった"; }
+    }
+}
+
+//リンクから来た人
+function show_share(t)
+{
+    const d=el("div","talk "+mood_class(t));
+    add(app, el("p","sub","話題が届いたよ"), add(d, el("h1","",t.text)));
+    if(t.next.length>0){
+        const ul=el("ul","next");
+        for(const s of t.next){ add(ul, el("li","",s)); }
+        add(app, el("h2","","話が止まったら"), ul);
+    }
+    add(app, el("p","","わだい育ては、3択で選ぶほど相手に合った話題が出てくるアプリ。登録なしで使えるよ。"),
+        add(el("div","btns"), el("button","main","自分も話題を選ぶ",() => go(""))));
+}
+
+function show_room(room)
+{
+    const top=make_top("トークルーム一覧","account/"+room.account);
+    add(top, el("button","plain","設定",() => go("editroom/"+room.id)));
+    add(app,top);
+
+    const t=room.now ? find_topic(room.now) : null;
+    if(t){
+        show_talk(room,t);
+        return;
+    }
+    const cards=room.cards.map(find_topic).filter(x => x);
+    add(app, el("h1","",room.name), el("p","sub","気になる話題を1つ選んでね"));
+    if(osirase!==""){
+        const p=el("p","osirase",osirase);
+        p.setAttribute("role","status");
+        add(app,p);
+        osirase="";
+    }
+    if(cards.length===0){
+        add(app, el("p","","この組み合わせに合う話題がないみたい。設定で関係を減らすか、自分で作ってみてね。"));
+    }
+    const box=el("div","cards");
+    for(const c of cards){
+        const b=el("button","card "+mood_class(c),"",() => choose_topic(room,c.id));
+        add(b, el("b","",c.text), el("small","",c.mood+" / "+c.tags.join("・")+get_mark(c)));
+        add(box,b);
+    }
+    add(app,box);
+    add(app, add(el("div","btns"),
+        el("button","","3つともパス",() => pass_cards(room)),
+        el("button","","自分で話題を作る",() => go("grow/"+room.id+"/new"))));
+    show_konomi(room);
+}
+
+function show_talk(room, t)
+{
+    const d=el("div","talk "+mood_class(t));
+    add(d, el("h1","",t.text));
+    add(app, el("p","sub",room.name), d);
+    if(t.next.length>0){
+        const ul=el("ul","next");
+        for(const s of t.next){
+            add(ul, el("li","",s));
+        }
+        add(app, el("h2","","話が止まったら"), ul);
+    }
+    add(app, el("h2","","どうだった？"));
+    add(app, add(el("div","rate"),
+        el("button","","微妙",() => rate_topic(room,t,-2)),
+        el("button","","ふつう",() => rate_topic(room,t,0)),
+        el("button","main","盛り上がった",() => rate_topic(room,t,2))));
+    add(app, add(el("div","btns"),
+        el("button","","この話題を育てる",() => go("grow/"+room.id+"/"+t.id)),
+        el("button","","友だちに送る",e => share_topic(t,e.currentTarget))));
+}
+
+function show_konomi(room)
+{
+    const r=Object.entries(room.tags).filter(x => x[1]>0).sort((a,b) => b[1]-a[1]).slice(0,5);
+    if(room.count<3 || r.length===0){
+        return;
+    }
+    add(app, el("h2","","この部屋の好み"));
+    const max=r[0][1];
+    for(const [tag,x] of r){
+        const i=el("i");
+        i.style.width=Math.max(4,x/max*100)+"%";
+        add(app, add(el("div","bar"), el("span","",tag), i));
+    }
+}//finished
+
+
+//----- 育てる -----
+
+function show_grow(room, oya)
+{
+    add(app, make_top("もどる","room/"+room.id), el("h1","", oya ? "話題を育てる" : "話題を作る"));
+    const f=el("form");
+    const l=el("label","head","新しい話題");
+    l.htmlFor="text";
+    const ta=el("textarea");
+    ta.id="text";
+    ta.maxLength=120;
+    ta.value=oya ? oya.text : "";
+    if(oya){
+        add(app, el("p","","もとの話題："+oya.text));
+        const box=el("div","btns");
+        for(const [name,fn] of SODATE){
+            add(box, el("button","",name,() => { ta.value=fn(oya.text).slice(0,120); }));
+        }
+        add(app, el("p","sub","ボタンで変形してから、好きに書き直せるよ。"), box);
+    }
+    const mood=make_checks(MOODS,[oya ? oya.mood : "ゆるい"],"radio","ノリ");
+    const tags=make_checks(TAGS, oya ? [oya.tags[0]] : [], "radio","ジャンル");
+    const err=el("p","err");
+    err.setAttribute("role","alert");
+    const b=el("button","main","この話題を植える");
+    b.type="submit";
+    f.onsubmit=e => {
+        e.preventDefault();
+        const text=ta.value.trim();
+        const tag=get_checks(tags);
+        if(text==="" || (oya && text===oya.text)){
+            err.textContent=oya ? "もとの話題から何か変えてみてね" : "話題を書いてね";
+            ta.focus();
+            return;
+        }
+        if(tag.length===0){
+            err.textContent="ジャンルを選んでね";
+            return;
+        }
+        //親の相手より広げない!!
+        const t={id:make_id(),account:room.account,parent:oya ? oya.id : null,text:text,tags:tag,mood:get_checks(mood)[0],
+            rel:oya ? oya.rel.slice() : room.rels.slice(),next:[],picks:0,hits:0};
+        data.topics.push(t);
+        save_data();
+        go("tree/"+room.account);
+    };
+    add(f, l, ta, el("p","head","ノリ"), mood, el("p","head","ジャンル"), tags, err, add(el("div","btns"),b));
+    add(app,f);
+}
+
+function get_level(t)
+{
+    const x=t.picks+t.hits*2;
+    if(x>=10){ return "大木"; }
+    if(x>=5){ return "花"; }
+    if(x>=1){ return "芽"; }
+    return "たね";
+}
+
+function make_node(t, mine)
+{
+    const li=el("li");
+    const d=el("div","node "+mood_class(t));
+    add(d, el("span","",t.text));
+    if(t.account){
+        add(d, el("small","",get_level(t)+" / 選ばれた "+t.picks+" / 盛り上がった "+t.hits));
+        add(d, el("button","plain","消す",() => {
+            if(confirm("この話題を消す？")===false){
+                return;
+            }
+            //子は親の親へ
+            for(const k of data.topics){
+                if(k.parent===t.id){ k.parent=t.parent; }
+            }
+            data.topics=data.topics.filter(x => x!==t);
+            for(const r of data.rooms){
+                if(r.now===t.id || r.cards.includes(t.id)){ make_cards(r); }
+            }
+            save_data();
+            render();
+        }));
+    }else{
+        add(d, el("small","","もとの話題"));
+    }
+    add(li,d);
+    const kids=mine.filter(k => k.parent===t.id);
+    if(kids.length>0){
+        const ul=el("ul");
+        for(const k of kids){
+            add(ul, make_node(k,mine));
+        }
+        add(li,ul);
+    }
+    return li;
+}
+
+function show_tree(a)
+{
+    add(app, make_top(a.name+"にもどる","account/"+a.id), el("h1","","育てた話題"));
+    const mine=data.topics.filter(t => t.account===a.id);
+    if(mine.length===0){
+        add(app, el("p","","まだないよ。トーク中に「この話題を育てる」を押すと、ここに枝がのびる。"));
+        return;
+    }
+    add(app, el("p","sub","選ばれたり盛り上がったりすると、たね→芽→花→大木に育つ。"));
+    const roots=[];
+    for(const t of mine){
+        const o=t.parent ? find_topic(t.parent) : null;
+        const root=o ? (o.account ? null : o) : t;
+        if(root && roots.includes(root)===false){ roots.push(root); }
+    }
+    const ul=el("ul","tree");
+    for(const t of roots){
+        add(ul, make_node(t,mine));
+    }
+    add(app,ul);
+}//finished
+
+function render()
+{
+    const [page,id,sub]=location.hash.slice(1).split("/");
+    app.replaceChildren();
+    if(save_ok===false){
+        add(app, el("p","err","このブラウザでは保存できないみたい。閉じると消えるよ。"));
+    }
+    const a=find_id(data.accounts,id);
+    const room=find_id(data.rooms,id);
+    if(page==="account" && a){
+        show_account(a);
+    }else if(page==="newroom" && a){
+        show_room_form(a,null);
+    }else if(page==="tree" && a){
+        show_tree(a);
+    }else if(page==="room" && room){
+        show_room(room);
+    }else if(page==="editroom" && room){
+        show_room_form(find_id(data.accounts,room.account),room);
+    }else if(page==="share" && find_id(TOPICS,id)){
+        show_share(find_id(TOPICS,id));
+    }else if(page==="grow" && room){
+        show_grow(room, find_topic(sub));
+    }else{
+        show_home();
+    }
+    window.scrollTo(0,0);
+}
+
+window.addEventListener("hashchange",render);
+//別タブで変わったとき
+window.addEventListener("storage",e => {
+    if(e.key===KEY){
+        data=load_data();
+        render();
+    }
+});
+build_kids();
+render();

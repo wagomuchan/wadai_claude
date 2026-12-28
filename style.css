@@ -1,0 +1,103 @@
+/*色=話題のノリ*/
+:root{
+    --warai:#ffd52e;
+    --yurui:#8fdc7a;
+    --fukai:#84bfff;
+    --doki:#ff9a94;
+    --ink:#161616;
+    --sub:#5c5c5c;
+    --line:#cfcfcf;
+}
+*{ box-sizing:border-box; }
+body{
+    margin:0;
+    background:#fff;
+    color:var(--ink);
+    font-family:"Hiragino Sans","Noto Sans JP","Yu Gothic",sans-serif;
+    line-height:1.6;
+}
+main{
+    max-width:560px;
+    min-height:100dvh;
+    margin:0 auto;
+    padding:16px 16px 48px;
+}
+h1{ font-size:24px; line-height:1.35; margin:0; overflow-wrap:anywhere; }
+h2{ font-size:16px; margin:32px 0 8px; }
+p{ margin:8px 0; }
+.sub{ color:var(--sub); font-size:14px; }
+
+button,input,textarea{ font:inherit; color:inherit; }
+button{
+    min-height:44px;
+    padding:8px 16px;
+    border:1px solid var(--ink);
+    border-radius:0;
+    background:#fff;
+    cursor:pointer;
+}
+button:hover{ background:#eee; }
+button.main{ background:var(--ink); color:#fff; font-weight:700; }
+button.main:hover{ background:#444; }
+button.plain{ border:0; padding:8px 0; text-decoration:underline; }
+button.plain:hover{ background:none; }
+:focus-visible{ outline:3px solid #0a58d0; outline-offset:2px; }
+input[type=text],textarea{
+    width:100%;
+    padding:10px 12px;
+    border:1px solid var(--ink);
+    border-radius:0;
+    background:#fff;
+    font-size:16px;
+}
+textarea{ min-height:112px; resize:vertical; line-height:1.6; }
+.head{ display:block; margin:16px 0 4px; font-weight:700; }
+
+.top{ display:flex; justify-content:space-between; align-items:center; gap:16px; margin-bottom:12px; }
+.btns{ display:flex; flex-wrap:wrap; gap:8px; margin-top:16px; }
+
+.list{ list-style:none; margin:16px 0; padding:0; border-top:1px solid var(--line); }
+.list li{ border-bottom:1px solid var(--line); }
+.list button{ width:100%; border:0; padding:14px 4px; text-align:left; }
+.list b{ display:block; font-size:18px; overflow-wrap:anywhere; }
+
+.checks{ display:flex; flex-wrap:wrap; gap:8px; }
+.checks label{ position:relative; }
+.checks input{ position:absolute; opacity:0; }
+.checks span{ display:block; padding:9px 14px; border:1px solid var(--ink); cursor:pointer; }
+.checks input:checked + span{ background:var(--ink); color:#fff; }
+.checks input:focus-visible + span{ outline:3px solid #0a58d0; outline-offset:2px; }
+
+/*カード*/
+.cards{ display:grid; gap:10px; margin:16px 0; }
+.card{
+    display:flex; flex-direction:column; justify-content:space-between; gap:12px;
+    width:100%; min-height:136px; padding:16px;
+    border:0; text-align:left;
+}
+.card b{ font-size:20px; line-height:1.45; overflow-wrap:anywhere; }
+.card small{ font-size:13px; }
+.m0,.m0:hover{ background:var(--warai); }
+.m1,.m1:hover{ background:var(--yurui); }
+.m2,.m2:hover{ background:var(--fukai); }
+.m3,.m3:hover{ background:var(--doki); }
+button.card:hover{ filter:brightness(.94); }
+
+.talk{ padding:28px 18px; margin:16px 0; }
+.talk h1{ font-size:28px; }
+.next{ margin:0; padding-left:1.2em; }
+.next li{ margin:6px 0; }
+.rate{ display:grid; grid-template-columns:repeat(3,1fr); gap:8px; }
+.rate button{ padding:12px 4px; }
+
+.bar{ display:grid; grid-template-columns:6em 1fr; gap:8px; align-items:center; font-size:14px; margin:6px 0; }
+.bar i{ display:block; height:12px; background:var(--ink); }
+
+.tree,.tree ul{ list-style:none; margin:0; padding:0; }
+.tree ul{ margin-left:10px; padding-left:14px; border-left:2px solid var(--ink); }
+.tree li{ margin:10px 0; }
+.tree .node{ padding:10px 12px; overflow-wrap:anywhere; }
+.tree small{ display:block; }
+.tree .node button{ min-height:44px; background:none; }
+.err{ color:#b00020; font-weight:700; }
+.osirase{ padding:10px 12px; background:var(--ink); color:#fff; font-weight:700; }
