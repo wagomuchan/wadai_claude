@@ -127,5 +127,5 @@ function cul_near(a, b)
     for(const [x,w] of ma.m){
         if(mb.m.has(x)){ sum+=w*w; }
     }
-    return sum/(ma.n*mb.n);
+    return Math.sqrt(sum/(ma.n*mb.n));//文字だと小さすぎ 意味のほうに合わせる
 }//finished

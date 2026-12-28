@@ -31,7 +31,11 @@ function load_data()
             d.uid=d.uid || make_id();
             d.queue=d.queue || [];
             d.hidden=d.hidden || [];
-            for(const r of d.rooms){ r.rireki=r.rireki || []; }
+            for(const r of d.rooms){
+                r.rireki=r.rireki || [];
+                r.suki=r.suki || [];
+                r.iya=r.iya || [];
+            }
             return d;
         }
     }catch(e){
@@ -274,6 +278,9 @@ function report_nite(room, id1, id2)
 
 function is_ok_topic(t, room)
 {
+    if(room.iya.includes(t.id)){
+        return false;
+    }
     if(is_season(t)===false || is_old(t) || data.hidden.includes(t.id)){
         return false;
     }
@@ -304,6 +311,11 @@ function is_minna(t)
     return minna.topics.includes(t);
 }
 
+function get_kirai(room)
+{
+    return room.rireki.filter(x => x[1]<=-2).map(x => find_topic(x[0])).filter(t => t);
+}
+
 //近い話題がウケてたら上がる
 function cul_score(t, room)
 {
@@ -320,7 +332,9 @@ function cul_score(t, room)
     //return sum;
     //↑長く使うほど爆発 割る
     const ten=sum/bunbo*1.5+(room.moods[t.mood] || 0)/(5+room.count)*2;
-    const w=Math.exp(Math.max(-3,Math.min(3,ten)))*cul_ninki(t)*cul_kankei(t,room);
+    //嫌いはいちばん近いので決める 平均だと薄まる
+    const iya=max_near(t, get_kirai(room));
+    const w=Math.exp(Math.max(-3,Math.min(3,ten))-iya*4)*cul_ninki(t)*cul_kankei(t,room);
     return (t.account || is_minna(t) || t.oya || t.from) ? w*3 : w;//新しいの優先
 }
 
@@ -408,8 +422,9 @@ function make_cards(room, keep=[])
         if(r2.length>0){ r=r2; }
 
         let t;
-        if(cards.length===2){
+        if(cards.length===2 && !room.bouken){
             //3枚目は冒険 今まで話したのから遠いやつ
+            r=filter_far(r,get_kirai(room),0.7);//嫌いに近いのは冒険でも出さない
             r=filter_far(r,talked,0.1);
             t=r[Math.floor(Math.random()*r.length)];
             room.bouken=t.id;
@@ -423,7 +438,13 @@ function make_cards(room, keep=[])
         if(keep.includes(t)){ continue; }
         room.seen.push(t.id);
     }
-    room.cards=shuffle(cards.map(t => t.id));
+    if(keep.length===0){
+        room.cards=shuffle(cards.map(t => t.id));
+    }else{
+        //残したカードは動かさない
+        const atarasii=cards.filter(t => keep.includes(t)===false).map(t => t.id);
+        room.cards=room.cards.map(id => keep.some(t => t.id===id) ? id : atarasii.shift()).filter(id => id).concat(atarasii);
+    }
     room.now=null;
     save_data();
 }
@@ -450,6 +471,32 @@ function choose_topic(room, id)
     push_event({k:"cards",ids:room.cards.filter(is_public),pick:is_public(id) ? id : null,heya:room.id});
     save_data();
     render();
+}
+
+//もう1回押すと取り消し
+function toggle_suki(room, t)
+{
+    if(room.suki.includes(t.id)){
+        room.suki=room.suki.filter(id => id!==t.id);
+        room.rireki=room.rireki.filter(x => x[0]!==t.id || x[2]!=="suki");
+    }else{
+        room.suki.push(t.id);
+        room.rireki.push([t.id,2,"suki"]);
+        room.rireki=room.rireki.slice(-150);
+    }
+    save_data();
+    render(true);
+}
+
+function add_iya(room, t)
+{
+    room.iya.push(t.id);
+    room.suki=room.suki.filter(id => id!==t.id);
+    room.rireki=room.rireki.filter(x => x[0]!==t.id || x[2]!=="suki");
+    room.rireki.push([t.id,-2,"iya"]);
+    make_cards(room, room.cards.filter(id => id!==t.id).map(find_topic).filter(x => x));
+    osirase="この部屋ではもう出ないよ。設定から戻せるよ";
+    render(true);
 }
 
 function pass_cards(room)
@@ -646,7 +693,7 @@ function show_room_form(a, room)
             go("room/"+room.id);
             return;
         }
-        const r={id:make_id(),account:a.id,name:name,rels:rels,rireki:[],moods:{},seen:[],open:[],cards:[],now:null,count:0};
+        const r={id:make_id(),account:a.id,name:name,rels:rels,rireki:[],suki:[],iya:[],moods:{},seen:[],open:[],cards:[],now:null,count:0};
         data.rooms.push(r);
         make_cards(r);
         location.replace("#room/"+r.id);
@@ -663,6 +710,23 @@ function show_room_form(a, room)
         }));
     }
     add(app,f);
+    if(room && room.iya.length>0){
+        add(app, el("h2","","嫌いにした話題"));
+        const ul=el("ul","list");
+        for(const id of room.iya){
+            const t=find_topic(id);
+            if(!t){ continue; }
+            const li=el("li","houkoku");
+            add(li, el("div","",t.text), el("button","plain","元に戻す",() => {
+                room.iya=room.iya.filter(x => x!==id);
+                room.rireki=room.rireki.filter(x => x[0]!==id || x[2]!=="iya");
+                save_data();
+                render();
+            }));
+            add(ul,li);
+        }
+        add(app,ul);
+    }
 }//finished
 
 function get_mark(t)
@@ -786,7 +850,12 @@ function show_room(room)
     for(const c of cards){
         const b=el("button","card "+mood_class(c),"",() => choose_topic(room,c.id));
         add(b, el("b","",c.text), el("small","",c.mood+get_mark(c)+(room.count>0 && c.id===room.bouken ? " / いつもと違う話題" : "")));
-        add(box,b);
+        const on=room.suki.includes(c.id);
+        const s=el("button","", on ? "♥ 好き" : "♡ 好き",() => toggle_suki(room,c));
+        s.setAttribute("aria-pressed",on);
+        const waku=el("div","waku "+mood_class(c));
+        add(waku, b, add(el("div","sukikirai"), s, el("button","","✕ 嫌い",() => add_iya(room,c))));
+        add(box,waku);
     }
     add(app,box);
     add(app, add(el("div","btns"),
@@ -834,7 +903,7 @@ function show_konomi(room)
     if(r.length===0){
         return;
     }
-    add(app, el("h2","","この部屋でウケた話題"), el("p","sub","これに近い話題が出やすくなってるよ"));
+    add(app, el("h2","","この部屋で好きな話題"), el("p","sub","これに近い話題が出やすくなってるよ"));
     const ul=el("ul","next");
     for(const t of r){
         add(ul, el("li","",t.text));
@@ -974,9 +1043,10 @@ function show_tree(a)
     add(app,ul);
 }//finished
 
-function render()
+function render(tomaru)
 {
     const [page,id,sub]=location.hash.slice(1).split("/");
+    const y=window.scrollY;
     app.replaceChildren();
     if(save_ok===false){
         add(app, el("p","err","このブラウザでは保存できないみたい。閉じると消えるよ。"));
@@ -1004,7 +1074,7 @@ function render()
     }else{
         show_home();
     }
-    window.scrollTo(0,0);
+    window.scrollTo(0, tomaru===true ? y : 0);
 }
 
 window.addEventListener("hashchange",() => {

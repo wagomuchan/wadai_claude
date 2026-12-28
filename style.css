@@ -103,3 +103,8 @@ button.card:hover{ filter:brightness(.94); }
 .list .houkoku button{ width:auto; padding:8px 0; }
 .share{ display:flex; gap:10px; align-items:flex-start; margin:20px 0 0; }
 .share input{ width:22px; height:22px; margin:2px 0 0; flex:none; accent-color:var(--ink); }
+.waku .card{ min-height:104px; padding-bottom:6px; }
+.sukikirai{ display:flex; justify-content:flex-end; gap:4px; padding:0 8px 8px; }
+.sukikirai button{ border:0; background:none; padding:8px 12px; }
+.sukikirai button:hover{ background:rgba(0,0,0,.1); }
+.sukikirai button[aria-pressed=true]{ background:var(--ink); color:#fff; }
