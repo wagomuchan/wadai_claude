@@ -198,6 +198,12 @@ function build_kids()
     }
 }
 
+//時事は期限つき
+function is_old(t)
+{
+    return Boolean(t.until) && new Date(t.until+"T23:59:59+09:00")<new Date();
+}
+
 //"12-20"〜"01-07" みたいな年またぎあり
 function is_season(t)
 {
@@ -245,7 +251,7 @@ function report_nite(room, id1, id2)
 
 function is_ok_topic(t, room)
 {
-    if(is_season(t)===false || data.hidden.includes(t.id)){
+    if(is_season(t)===false || is_old(t) || data.hidden.includes(t.id)){
         return false;
     }
     if(minna.merged[t.id] && find_topic(minna.merged[t.id])){
@@ -605,6 +611,7 @@ function show_room_form(a, room)
 function get_mark(t)
 {
     if(t.account){ return " / 自分の話題"; }
+    if(t.until){ return " / いま流行り"; }
     if(is_minna(t)){ return " / みんなの話題"; }
     if(t.oya){ return " / 増えた話題"; }
     if(t.from){ return " / いまの時期"; }
