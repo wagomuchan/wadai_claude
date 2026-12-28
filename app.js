@@ -1,5 +1,5 @@
 const KEY="wadai_v1";
-const RELS=["家族","友達","恋人","職場","初対面"];
+const RELS=["家族","友達","恋人","職場","初対面"];//もう使わない サーバーに送る形だけ
 const MOODS=["笑える","ゆるい","深い","ドキドキ"];
 
 //育てるボタン
@@ -272,7 +272,7 @@ function build_kids()
     for(let i=0;i<n;i++){
         const o=TOPICS[i];
         (KIDS[o.id] || []).forEach((text,k) => {
-            TOPICS.push({id:o.id+"-"+(k+1),oya:o.id,text:text,mood:o.mood,rel:o.rel,next:[]});
+            TOPICS.push({id:o.id+"-"+(k+1),oya:o.id,text:text,mood:o.mood,next:[]});
         });
     }
 }
@@ -341,11 +341,6 @@ function is_ok_topic(t, room)
     }
     if(t.oya && room.open.includes(t.oya)===false){
         return false;
-    }
-    for(const r of room.rels){
-        if(t.rel.includes(r)===false){
-            return false;
-        }
     }
     return true;
 }
@@ -676,7 +671,7 @@ function show_account(a)
         const ul=el("ul","list");
         for(const r of rooms){
             const b=el("button","","",() => go("room/"+r.id));
-            add(b, el("b","",r.name), el("span","sub",r.rels.join("・")+" / "+r.count+"回トーク"));
+            add(b, el("b","",r.name), el("span","sub",r.count+"回トーク"));
             add(ul, add(el("li"),b));
         }
         add(app,ul);
@@ -724,7 +719,6 @@ function show_room_form(a, room)
     const f=el("form");
     const [l,i]=make_input("name","部屋の名前", room ? room.name : "",30);
     i.placeholder="妹と母";
-    const box=make_checks(RELS, room ? room.rels : [], "checkbox","相手との関係");
     const err=el("p","err");
     err.setAttribute("role","alert");
     const b=el("button","main", room ? "保存する" : "この部屋で話す");
@@ -732,29 +726,23 @@ function show_room_form(a, room)
     f.onsubmit=e => {
         e.preventDefault();
         const name=i.value.trim();
-        const rels=get_checks(box);
         if(name===""){
             err.textContent="部屋の名前を入れてね";
             i.focus();
             return;
         }
-        if(rels.length===0){
-            err.textContent="相手との関係を1つ以上選んでね";
-            return;
-        }
         if(room){
             room.name=name;
-            room.rels=rels;
-            make_cards(room);
+            save_data();
             go("room/"+room.id);
             return;
         }
-        const r={id:make_id(),account:a.id,name:name,rels:rels,rireki:[],suki:[],iya:[],moods:{},seen:[],open:[],cards:[],now:null,count:0};
+        const r={id:make_id(),account:a.id,name:name,rireki:[],suki:[],iya:[],moods:{},seen:[],open:[],cards:[],now:null,count:0};
         data.rooms.push(r);
         make_cards(r);
         location.replace("#room/"+r.id);
     };
-    add(f, l, i, el("p","head","相手との関係（いくつでも）"), box, err, add(el("div","btns"),b));
+    add(f, l, i, err, add(el("div","btns"),b));
     if(room){
         add(f.lastChild, el("button","","部屋を消す",() => {
             if(confirm("「"+room.name+"」を消す？覚えた好みも消えるよ。")===false){
@@ -991,7 +979,6 @@ function show_grow(a, room, oya)
         add(app, el("p","sub","ボタンで変形してから、好きに書き直せるよ。"), box);
     }
     const mood=make_checks(MOODS,[oya ? oya.mood : "ゆるい"],"radio","ノリ");
-    const rels=room ? null : make_checks(RELS,["家族","友達","恋人"],"checkbox","話せる相手");
     const err=el("p","err");
     err.setAttribute("role","alert");
     const b=el("button","main","この話題を植える");
@@ -1004,22 +991,16 @@ function show_grow(a, room, oya)
             ta.focus();
             return;
         }
-        if(rels && get_checks(rels).length===0){
-            err.textContent="話せる相手を1つ以上選んでね";
-            return;
-        }
-        //親の相手より広げない!!
         const t={id:make_id(),account:a.id,parent:oya ? oya.id : null,text:text,mood:get_checks(mood)[0],
-            rel:oya ? oya.rel.slice() : (room ? room.rels.slice() : get_checks(rels)),next:[],picks:0,hits:0,share:is_online() && share.checked};
+            next:[],picks:0,hits:0,share:is_online() && share.checked};
         data.topics.push(t);
         save_data();
         if(t.share){
-            push_event({k:"topic",topic:{id:t.id,parent:t.parent && is_public(t.parent) ? t.parent : null,text:t.text,mood:t.mood,rel:t.rel}});
+            push_event({k:"topic",topic:{id:t.id,parent:t.parent && is_public(t.parent) ? t.parent : null,text:t.text,mood:t.mood,rel:RELS}});
         }
         go("tree/"+a.id);
     };
     add(f, l, ta, el("p","head","ノリ"), mood);
-    if(rels){ add(f, el("p","head","話せる相手（いくつでも）"), rels); }
     const share=el("input");
     if(is_online()){
         share.type="checkbox";
