@@ -1,7 +1,7 @@
 //みんなのデータとのやりとり
 //データベース変えるときはここだけ直す
 
-const API_URL="";//GASの/execのURL 空なら端末だけで動く
+const API_URL="https://script.google.com/macros/s/AKfycbzZog0lHbTolQi3U1bDEfhddJgx3V8YICJmJt9ED-E3njJF19GXGgMMQCa96F7ULWLG/exec";//GASの/execのURL 空なら端末だけで動く
 const MINNA_KEY="wadai_minna_v1";
 const MINNA_JIKAN=10*60*1000;
 
