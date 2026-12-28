@@ -4,7 +4,7 @@ const fs=require("fs");
 const path=require("path");
 
 const dir=path.join(__dirname,"..","data");
-const files=["topics-a","topics-b","topics-c","topics-d","topics-s","kids-a","kids-b","kids-c","kids-d"];
+const files=["topics-a","topics-b","topics-c","topics-d","topics-s","kids-a","kids-b","kids-c","kids-d","add-1"];
 const src=files.map(f => fs.readFileSync(path.join(dir,f+".js"),"utf8")).join("\n");
 const [topics,kids]=new Function("const TOPICS=[],KIDS={};"+src+"\nreturn [TOPICS,KIDS];")();
 
