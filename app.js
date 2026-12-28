@@ -96,18 +96,50 @@ async function update_vec()
     localStorage.setItem(VEC_KEY,JSON.stringify(vec));
 }
 
+async function fetch_minna()
+{
+    const d=await api_load();
+    minna={time:Date.now(),topics:d.topics,stats:d.stats,merged:d.merged,kankei:d.kankei,vec_n:d.vec_n};
+    localStorage.setItem(MINNA_KEY,JSON.stringify(minna));
+    update_vec().catch(e => console.warn(e));//重いから待たない
+}
+
 async function update_minna()
 {
     if(is_online()===false || Date.now()-minna.time<MINNA_JIKAN){
         return;
     }
     try{
-        const d=await api_load();
-        minna={time:Date.now(),topics:d.topics,stats:d.stats,merged:d.merged,kankei:d.kankei,vec_n:d.vec_n};
-        localStorage.setItem(MINNA_KEY,JSON.stringify(minna));
-        await update_vec();
+        await fetch_minna();
     }catch(e){
         console.warn(e);//圏外でも遊べる
+    }
+}
+
+//ボタンで今すぐ
+async function reload_minna(room, b)
+{
+    const basyo=location.hash;
+    const mae=minna.topics.map(t => t.id);
+    b.disabled=true;
+    b.textContent="読み込み中…";
+    try{
+        await fetch_minna();
+        const r=get_pool(room).filter(t => is_minna(t) && mae.includes(t.id)===false && room.seen.includes(t.id)===false);
+        if(r.length>0 && !room.now){
+            //新しいのを2つまで先に出す
+            const atarasii=shuffle(r.slice()).slice(0,2);
+            room.cards=atarasii.map(t => t.id);
+            room.seen.push(...room.cards);
+            make_cards(room,atarasii);
+        }
+        osirase=r.length>0 ? "新しい話題が"+r.length+"個届いたよ" : "新しい話題はまだないよ。これが最新";
+    }catch(e){
+        console.warn(e);
+        osirase="読み込めなかった。少し待ってからもう1回押してね";
+    }
+    if(location.hash===basyo && !room.now && nite===null){
+        render(true);
     }
 }
 
@@ -861,6 +893,7 @@ function show_room(room)
     add(app, add(el("div","btns"),
         el("button","","3つともパス",() => pass_cards(room)),
         cards.length>=2 ? el("button","","このふたつ似てる",() => { nite=""; render(); }) : null,
+        is_online() ? el("button","","最新の話題を読み込む",e => reload_minna(room,e.currentTarget)) : null,
         el("button","","自分で話題を作る",() => go("grow/"+room.id+"/new"))));
     show_konomi(room);
 }

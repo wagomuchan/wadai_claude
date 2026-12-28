@@ -108,3 +108,4 @@ button.card:hover{ filter:brightness(.94); }
 .sukikirai button{ border:0; background:none; padding:8px 12px; }
 .sukikirai button:hover{ background:rgba(0,0,0,.1); }
 .sukikirai button[aria-pressed=true]{ background:var(--ink); color:#fff; }
+button:disabled{ opacity:.5; cursor:default; }
