@@ -18,7 +18,9 @@ const NITE_MAX=5;//何人で統合
 const REPORT_CHECK=3;//何人でAIが見直し
 const REPORT_MAX=10;//何人で停止
 const TOPIC_DAY=10;//1人1日
-const GROW_MAX=10;//1日の親の数 2個ずつ増える
+const GROW_USE=20;//みんなで何回選んだら増やす
+const GROW_MAX=3;//1回の親の数 2個ずつ増える
+const GROW_DAY=20;//1日何回まで AIの枠
 const MODELS=["gemini-flash-latest","gemini-3.8-flash"];//なくなってたら次
 const OFFICIAL_URL="https://raw.githubusercontent.com/wagomuchan/wadai_claude/claude/pensive-ride-oreinn/data/all.json";
 const CACHE_KEY="minna_v1";
@@ -49,12 +51,16 @@ function setup()
 
 function set_triggers()
 {
-    const now=ScriptApp.getProjectTriggers().map(t => t.getHandlerFunction());
-    if(now.includes("check_new")===false){
-        ScriptApp.newTrigger("check_new").timeBased().everyMinutes(10).create();
+    let aru=false;
+    for(const t of ScriptApp.getProjectTriggers()){
+        if(t.getHandlerFunction()==="every_10min"){
+            aru=true;
+        }else{
+            ScriptApp.deleteTrigger(t);//古いやつ
+        }
     }
-    if(now.includes("grow_topics")===false){
-        ScriptApp.newTrigger("grow_topics").timeBased().everyDays(1).atHour(3).create();
+    if(aru===false){
+        ScriptApp.newTrigger("every_10min").timeBased().everyMinutes(10).create();
     }
 }
 
@@ -430,7 +436,13 @@ function tell_error(e)
     MailApp.sendEmail(Session.getEffectiveUser().getEmail(),"わだい育て AIが止まってる","次の回でまた試すよ。何日も続くときは鍵を確認してね。\n\n"+e);
 }
 
-//10分ごと
+//見るだけ AIは用があるときしか呼ばない
+function every_10min()
+{
+    grow_topics();
+    check_new();
+}
+
 function check_new()
 {
     if(!get_key()){ return; }
@@ -476,16 +488,35 @@ function save_check(kekka, asked)
     }
 }//finished
 
-//夜中 盛り上がったぶんだけ増える
+function sum_picks(stats)
+{
+    let sum=0;
+    for(const s of stats){ sum+=s.picks; }
+    return sum;
+}
+
+function count_today(props)
+{
+    const [day,n]=(props.getProperty("GROW_TODAY") || "").split("|");
+    return day===new Date().toISOString().slice(0,10) ? Number(n) : 0;
+}
+
+//GROW_USE回選ばれるたび 盛り上がった話題から
 function grow_topics()
 {
     if(!get_key()){ return; }
     try{
         const db=open_db();
+        const props=PropertiesService.getScriptProperties();
+        const stats=read_table(db,"stats");
+        const picks=sum_picks(stats);
+        if(picks-Number(props.getProperty("GROW_PICKS") || 0)<GROW_USE || count_today(props)>=GROW_DAY){
+            return;
+        }
         const mae={};
         for(const g of read_table(db,"grown")){ mae[g.id]=g.hits; }
-        const stats=read_table(db,"stats");
         const nobi=s => s.hits-(mae[s.id] || 0);
+        if(stats.some(s => nobi(s)>0)===false){ return; }
         const all=JSON.parse(UrlFetchApp.fetch(OFFICIAL_URL).getContentText());
         for(const t of read_table(db,"topics")){
             if(t.status==="公開"){ all.push({id:t.id,text:t.text,tag:t.tag,mood:t.mood,rel:t.rel.split(",")}); }
@@ -508,6 +539,8 @@ function grow_topics()
             "\n\nあまり選ばれなかった例: "+JSON.stringify(texts(jun.slice(5).slice(-5)))+
             "\n\nある話題: "+JSON.stringify(aru)) || [];
         save_grow(r,oya,all);
+        props.setProperty("GROW_PICKS",String(picks));
+        props.setProperty("GROW_TODAY",new Date().toISOString().slice(0,10)+"|"+(count_today(props)+1));
     }catch(e){
         tell_error(e);
     }
