@@ -24,10 +24,12 @@ const TOPIC_DAY=10;//1人1日
 const GROW_USE=20;//みんなで何回選んだら増やす
 const GROW_MAX=3;//1回の親の数 2個ずつ増える
 const GROW_DAY=20;//1日何回まで AIの枠
-const MODELS=["gemini-flash-latest","gemini-3.8-flash"];//なくなってたら次
+const MODELS=["gemini-flash-latest","gemini-3.8-flash","gemini-3.5-flash-lite"];//混んでたら次
 const OFFICIAL_URL="https://raw.githubusercontent.com/wagomuchan/wadai_claude/claude/pensive-ride-oreinn/data/all.json";
 const TREND_URL="https://trends.google.com/trending/rss?geo=JP";
 const JIJI_MAX=5;//1日
+const JIJI_TRY=12;//1日何回まで試す
+const GAMAN=12;//混んでるとき何回目でメール(2時間くらい)
 const JIJI_DAYS=7;//何日で消える
 const EMBED_MODELS=["gemini-embedding-001","gemini-embedding-2"];
 const DIM=128;
@@ -457,6 +459,11 @@ function get_key()
     return PropertiesService.getScriptProperties().getProperty("GEMINI_KEY");
 }
 
+function is_konzatsu(code)
+{
+    return code===429 || code>=500;
+}
+
 function fetch_ai(model, prompt)
 {
     return UrlFetchApp.fetch("https://generativelanguage.googleapis.com/v1beta/models/"+model+":generateContent",{
@@ -474,14 +481,19 @@ function fetch_ai(model, prompt)
 //AIに断られたらnull 通信失敗はthrow
 function ask_ai(prompt)
 {
-    let res;
+    let res=null;
     for(const m of MODELS){
-        res=fetch_ai(m,prompt);
-        if(res.getResponseCode()!==404){ break; }
+        const x=fetch_ai(m,prompt);
+        const code=x.getResponseCode();
+        if(res===null || code!==404){ res=x; }//404より混雑のほうを報告
+        if(is_konzatsu(code)===false && code!==404){ break; }
     }
     if(res.getResponseCode()!==200){
-        throw new Error("AI "+res.getResponseCode()+" "+res.getContentText().slice(0,300));
+        const e=new Error("AI "+res.getResponseCode()+" "+res.getContentText().slice(0,300));
+        e.konzatsu=is_konzatsu(res.getResponseCode());
+        throw e;
     }
+    CacheService.getScriptCache().remove("gaman");
     const d=JSON.parse(res.getContentText());
     const c=d.candidates && d.candidates[0];
     const parts=c && c.content && c.content.parts;
@@ -500,6 +512,12 @@ function tell_error(e)
 {
     console.error(e);
     const cache=CacheService.getScriptCache();
+    if(e.konzatsu){
+        //混んでるだけなら黙って次の回
+        const n=Number(cache.get("gaman") || 0)+1;
+        cache.put("gaman",String(n),21600);
+        if(n<GAMAN){ return; }
+    }
     if(cache.get("mail")){ return; }
     cache.put("mail","1",21600);
     MailApp.sendEmail(Session.getEffectiveUser().getEmail(),"わだい育て AIが止まってる","次の回でまた試すよ。何日も続くときは鍵を確認してね。\n\n"+e);
@@ -687,20 +705,21 @@ function read_trend()
     })).filter(x => x.word);
 }
 
-//その日だれかが使ったら1回だけ
+//その日だれかが使ったら1回だけ 失敗したら次の見回りでまた
 function add_jiji()
 {
     if(!get_key()){ return; }
     const props=PropertiesService.getScriptProperties();
     const day=get_day();
-    if(props.getProperty("JIJI_DAY")===day){ return; }
+    if(props.getProperty("JIJI_OK")===day){ return; }
+    const [try_day,try_n]=(props.getProperty("JIJI_TRY") || "").split("|");
+    const n=try_day===day ? Number(try_n) : 0;
+    if(n>=JIJI_TRY){ return; }
     try{
         const db=open_db();
         const picks=sum_picks(read_table(db,"stats"));
         if(picks<=Number(props.getProperty("JIJI_PICKS") || 0)){ return; }
-        //失敗しても今日はもうやらない
-        props.setProperty("JIJI_DAY",day);
-        props.setProperty("JIJI_PICKS",String(picks));
+        props.setProperty("JIJI_TRY",day+"|"+(n+1));
 
         const trend=read_trend();
         if(trend.length===0){ throw new Error("流行が読めない"); }
@@ -711,6 +730,8 @@ function add_jiji()
             "\n\nもうある話題(似たものは作らない): "+JSON.stringify(aru)+
             "\n\n流行: "+JSON.stringify(trend)) || [];
         save_jiji(r,aru);
+        props.setProperty("JIJI_OK",day);
+        props.setProperty("JIJI_PICKS",String(picks));
     }catch(e){
         tell_error(e);
     }
