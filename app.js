@@ -15,15 +15,17 @@ const SODATE=[
 const app=document.getElementById("app");
 let save_ok=true;
 let osirase="";
+let nite=null;//似てる報告中に選んだid
 let data=load_data();
 
 
 function load_data()
 {
-    const kara={accounts:[],rooms:[],topics:[]};
+    const kara={accounts:[],rooms:[],topics:[],nite:[]};
     try{
         const d=JSON.parse(localStorage.getItem(KEY));
         if(d && Array.isArray(d.accounts) && Array.isArray(d.rooms) && Array.isArray(d.topics)){
+            d.nite=d.nite || [];//前のデータにない
             return d;
         }
     }catch(e){
@@ -118,6 +120,27 @@ function mood_class(t)
 
 
 
+//----- 似てる報告 -----
+//data.nite=[[id,id],...] 1組1回
+//後でサーバーに送る 何人か溜まったら統合
+
+function is_nite(id1, id2)
+{
+    return data.nite.some(r => r.includes(id1) && r.includes(id2));
+}
+
+function report_nite(room, id1, id2)
+{
+    if(is_nite(id1,id2)===false){
+        data.nite.push([id1,id2].sort());
+    }
+    nite=null;
+    osirase="報告したよ。この2つは同時に出ないようにするね";
+    make_cards(room, room.cards.filter(id => id!==id2).map(find_topic).filter(t => t));
+    render();
+}//finished
+
+
 //----- 話題えらび -----
 
 function is_ok_topic(t, room)
@@ -179,21 +202,24 @@ function shuffle(r)
     return r;
 }
 
-function make_cards(room)
+//keep=残すカード
+function make_cards(room, keep=[])
 {
-    const pool=get_pool(room);
+    const pool=get_pool(room).filter(t => keep.includes(t)===false);
     let nokori=pool.filter(t => room.seen.includes(t.id)===false);
     if(nokori.length<3){
         //一周した 直前の3枚だけ残す
         room.seen=room.seen.slice(-3);
         nokori=pool.filter(t => room.seen.includes(t.id)===false);
     }
-    const cards=[];
+    const cards=keep.slice();
     while(cards.length<3 && nokori.length>0){
         //同じジャンル並べない
         const used=cards.map(t => t.tags[0]);
         let r=nokori.filter(t => used.includes(t.tags[0])===false);
         if(r.length===0){ r=nokori; }
+        const r2=r.filter(t => cards.some(c => is_nite(c.id,t.id))===false);
+        if(r2.length>0){ r=r2; }
 
         let t;
         if(cards.length===2){
@@ -208,6 +234,7 @@ function make_cards(room)
         nokori=nokori.filter(x => x!==t);
     }
     for(const t of cards){
+        if(keep.includes(t)){ continue; }
         room.seen.push(t.id);
         room.shown[t.tags[0]]=(room.shown[t.tags[0]] || 0)+1;
     }
@@ -358,7 +385,8 @@ function show_account(a)
     const n=data.topics.filter(t => t.account===a.id).length;
     add(app, add(el("div","btns"),
         el("button","main","トークルームを作る",() => go("newroom/"+a.id)),
-        el("button","","育てた話題（"+n+"）",() => go("tree/"+a.id))));
+        el("button","","育てた話題（"+n+"）",() => go("tree/"+a.id)),
+        data.nite.length>0 ? el("button","","似てる報告",() => go("houkoku/"+a.id)) : null));
 
     add(app, el("h2","","アカウントの設定"));
     add(app, add(el("div","btns"),
@@ -473,6 +501,52 @@ function show_share(t)
         add(el("div","btns"), el("button","main","自分も話題を選ぶ",() => go(""))));
 }
 
+function show_nite(room, cards)
+{
+    add(app, el("h1","","似てる2つはどれ？"), el("p","sub","2つ押すと報告できるよ"));
+    const box=el("div","cards");
+    for(const c of cards){
+        const on=nite===c.id;
+        const b=el("button","card "+mood_class(c),"",() => {
+            if(nite && on===false){
+                report_nite(room,nite,c.id);
+                return;
+            }
+            nite=on ? "" : c.id;
+            render();
+        });
+        b.setAttribute("aria-pressed",on);
+        add(b, el("b","",c.text), el("small","", on ? "選択中" : "押して選ぶ"));
+        add(box,b);
+    }
+    add(app, box, add(el("div","btns"), el("button","","やめる",() => { nite=null; render(); })));
+}
+
+function show_houkoku(a)
+{
+    add(app, make_top(a.name+"にもどる","account/"+a.id), el("h1","","似てる報告"));
+    const r=data.nite.filter(x => x.every(id => {
+        const t=find_topic(id);
+        return t && (!t.account || t.account===a.id);
+    }));
+    if(r.length===0){
+        add(app, el("p","","まだないよ。3択に似てる話題が出たら「このふたつ似てる」を押してね。"));
+        return;
+    }
+    const ul=el("ul","list");
+    for(const x of r){
+        const li=el("li","houkoku");
+        add(li, el("div","",find_topic(x[0]).text), el("div","",find_topic(x[1]).text),
+            el("button","plain","取り消す",() => {
+                data.nite=data.nite.filter(y => y!==x);
+                save_data();
+                render();
+            }));
+        add(ul,li);
+    }
+    add(app,ul);
+}//finished
+
 function show_room(room)
 {
     const top=make_top("トークルーム一覧","account/"+room.account);
@@ -485,6 +559,10 @@ function show_room(room)
         return;
     }
     const cards=room.cards.map(find_topic).filter(x => x);
+    if(nite!==null && cards.length>=2){
+        show_nite(room,cards);
+        return;
+    }
     add(app, el("h1","",room.name), el("p","sub","気になる話題を1つ選んでね"));
     if(osirase!==""){
         const p=el("p","osirase",osirase);
@@ -504,6 +582,7 @@ function show_room(room)
     add(app,box);
     add(app, add(el("div","btns"),
         el("button","","3つともパス",() => pass_cards(room)),
+        cards.length>=2 ? el("button","","このふたつ似てる",() => { nite=""; render(); }) : null,
         el("button","","自分で話題を作る",() => go("grow/"+room.id+"/new"))));
     show_konomi(room);
 }
@@ -679,6 +758,8 @@ function render()
         show_room_form(a,null);
     }else if(page==="tree" && a){
         show_tree(a);
+    }else if(page==="houkoku" && a){
+        show_houkoku(a);
     }else if(page==="room" && room){
         show_room(room);
     }else if(page==="editroom" && room){
@@ -693,7 +774,10 @@ function render()
     window.scrollTo(0,0);
 }
 
-window.addEventListener("hashchange",render);
+window.addEventListener("hashchange",() => {
+    nite=null;
+    render();
+});
 //別タブで変わったとき
 window.addEventListener("storage",e => {
     if(e.key===KEY){

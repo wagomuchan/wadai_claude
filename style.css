@@ -101,3 +101,6 @@ button.card:hover{ filter:brightness(.94); }
 .tree .node button{ min-height:44px; background:none; }
 .err{ color:#b00020; font-weight:700; }
 .osirase{ padding:10px 12px; background:var(--ink); color:#fff; font-weight:700; }
+.card[aria-pressed=true]{ outline:4px solid var(--ink); outline-offset:-4px; }
+.houkoku{ padding:12px 4px; }
+.list .houkoku button{ width:auto; padding:8px 0; }
