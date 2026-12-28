@@ -24,7 +24,7 @@ const TOPIC_DAY=10;//1人1日
 const GROW_USE=20;//みんなで何回選んだら増やす
 const GROW_MAX=3;//1回の親の数 2個ずつ増える
 const GROW_DAY=20;//1日何回まで AIの枠
-const MODELS=["gemini-flash-latest","gemini-3.8-flash","gemini-3.5-flash-lite"];//混んでたら次
+const MODEL="gemini-flash-latest";
 const OFFICIAL_URL="https://raw.githubusercontent.com/wagomuchan/wadai_claude/claude/pensive-ride-oreinn/data/all.json";
 const TREND_URL="https://trends.google.com/trending/rss?geo=JP";
 const JIJI_MAX=5;//1日
@@ -464,9 +464,9 @@ function is_konzatsu(code)
     return code===429 || code>=500;
 }
 
-function fetch_ai(model, prompt)
+function fetch_ai(prompt)
 {
-    return UrlFetchApp.fetch("https://generativelanguage.googleapis.com/v1beta/models/"+model+":generateContent",{
+    return UrlFetchApp.fetch("https://generativelanguage.googleapis.com/v1beta/models/"+MODEL+":generateContent",{
         method:"post",
         contentType:"application/json",
         headers:{"x-goog-api-key":get_key()},
@@ -481,13 +481,7 @@ function fetch_ai(model, prompt)
 //AIに断られたらnull 通信失敗はthrow
 function ask_ai(prompt)
 {
-    let res=null;
-    for(const m of MODELS){
-        const x=fetch_ai(m,prompt);
-        const code=x.getResponseCode();
-        if(res===null || code!==404){ res=x; }//404より混雑のほうを報告
-        if(is_konzatsu(code)===false && code!==404){ break; }
-    }
+    const res=fetch_ai(prompt);
     if(res.getResponseCode()!==200){
         const e=new Error("AI "+res.getResponseCode()+" "+res.getContentText().slice(0,300));
         e.konzatsu=is_konzatsu(res.getResponseCode());
