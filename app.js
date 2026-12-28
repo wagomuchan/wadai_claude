@@ -136,7 +136,7 @@ function get_merged(id, seen=[])
     return seen;
 }
 
-//みんなの人気 0.5〜2倍
+//みんなの人気 0.1〜2倍 不人気は自然に消える
 function cul_ninki(t)
 {
     const s=minna.stats[t.id];
@@ -144,7 +144,7 @@ function cul_ninki(t)
         return 1;
     }
     const x=(s[1]+s[2]+3)/(s[0]+9)*3;
-    return Math.max(0.5,Math.min(2,x));
+    return Math.max(0.1,Math.min(2,x));
 }//finished
 
 
@@ -498,7 +498,7 @@ function show_home()
     };
     add(app, add(f,l,i,add(el("div","btns"),b)));
     if(is_online()){
-        add(app, el("p","sub","選んだ話題と評価は、みんなの話題をよくするために名前なしで送られるよ。アカウント名や部屋の名前は送らない。"));
+        add(app, el("p","sub","選んだ話題と評価は、みんなの話題をよくするために名前なしで送られるよ。みんなに出す話題は、危ない内容がないかAIが見るよ。アカウント名や部屋の名前は送らない。"));
     }
 }//finished
 
@@ -841,7 +841,7 @@ function show_grow(a, room, oya)
         share.type="checkbox";
         share.checked=true;
         const l2=el("label","share");
-        add(f, add(l2, share, el("span","","みんなの3択にも出す（作者は載らない。確認してから公開されるよ）")));
+        add(f, add(l2, share, el("span","","みんなの3択にも出す（作者は載らないよ）")));
     }
     add(f, err, add(el("div","btns"),b));
     add(app,f);
