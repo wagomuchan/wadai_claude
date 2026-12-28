@@ -36,12 +36,32 @@ function load_data()
                 r.suki=r.suki || [];
                 r.iya=r.iya || [];
             }
+            matome_accounts(d);
             return d;
         }
     }catch(e){
         console.warn(e);
     }
     return kara;
+}
+
+//昔は何個も作れた 最初のにまとめる
+function matome_accounts(d)
+{
+    if(d.accounts.length<=1){
+        return;
+    }
+    const a=d.accounts[0];
+    const kaburi=d.rooms.filter(r => d.rooms.some(x => x.name===r.name && x.account!==r.account));
+    for(const r of kaburi){
+        const moto=find_id(d.accounts,r.account);
+        if(moto){ r.name+="（"+moto.name+"）"; }
+    }
+    for(const x of d.rooms.concat(d.topics)){
+        x.account=a.id;
+    }
+    d.accounts=[a];
+    osirase="アカウントをひとつにまとめたよ。部屋も話題もここに全部あるよ";
 }
 
 function save_data()
@@ -606,25 +626,22 @@ function get_checks(box)
     return [...box.querySelectorAll("input:checked")].map(i => i.value);
 }
 
+function add_kotowari()
+{
+    if(is_online()){
+        add(app, el("p","sub","選んだ話題と評価は、みんなの話題をよくするために名前なしで送られるよ。みんなに出す話題は、危ない内容がないかAIが見るよ。あなたの名前や部屋の名前は送らない。"));
+    }
+}
+
+//初めての人だけ
 function show_home()
 {
     add(app, el("h1","","わだい育て"),
         el("p","sub","3択で選ぶほど、その相手に合った話題が出てくる。"));
-    if(data.accounts.length>0){
-        add(app, el("h2","","アカウント"));
-        const ul=el("ul","list");
-        for(const a of data.accounts){
-            const n=data.rooms.filter(r => r.account===a.id).length;
-            const b=el("button","","",() => go("account/"+a.id));
-            add(b, el("b","",a.name), el("span","sub","トークルーム "+n));
-            add(ul, add(el("li"),b));
-        }
-        add(app,ul);
-    }
     const f=el("form");
-    const [l,i]=make_input("name","新しいアカウントの名前","",20);
+    const [l,i]=make_input("name","あなたの名前（あだ名でOK）","",20);
     i.placeholder="輪ゴムちゃん";
-    const b=el("button","main","アカウントを作る");
+    const b=el("button","main","はじめる");
     b.type="submit";
     f.onsubmit=e => {
         e.preventDefault();
@@ -636,17 +653,21 @@ function show_home()
         const a={id:make_id(),name:name};
         data.accounts.push(a);
         save_data();
-        go("account/"+a.id);
+        go("newroom/"+a.id);
     };
     add(app, add(f,l,i,add(el("div","btns"),b)));
-    if(is_online()){
-        add(app, el("p","sub","選んだ話題と評価は、みんなの話題をよくするために名前なしで送られるよ。みんなに出す話題は、危ない内容がないかAIが見るよ。アカウント名や部屋の名前は送らない。"));
-    }
+    add_kotowari();
 }//finished
 
 function show_account(a)
 {
-    add(app, make_top("アカウント一覧",""), el("h1","",a.name));
+    add(app, el("p","sub","わだい育て"), el("h1","",a.name));
+    if(osirase){
+        const p=el("p","osirase",osirase);
+        p.setAttribute("role","status");
+        add(app,p);
+        osirase="";
+    }
     const rooms=data.rooms.filter(r => r.account===a.id);
     add(app, el("h2","","トークルーム"));
     if(rooms.length===0){
@@ -667,7 +688,7 @@ function show_account(a)
         el("button","","自分の話題（"+n+"）",() => go("tree/"+a.id)),
         data.nite.length>0 ? el("button","","似てる報告",() => go("houkoku/"+a.id)) : null));
 
-    add(app, el("h2","","アカウントの設定"));
+    add(app, el("h2","","設定"));
     add(app, add(el("div","btns"),
         el("button","","名前を変える",() => {
             const s=prompt("新しい名前",a.name);
@@ -677,19 +698,22 @@ function show_account(a)
                 render();
             }
         }),
-        el("button","","アカウントを消す",() => {
-            if(confirm("「"+a.name+"」と、トークルーム・育てた話題を全部消す？元には戻せないよ。")===false){
+        el("button","","全部消す",() => {
+            if(confirm("名前、トークルーム、自分の話題を全部消す？元には戻せないよ。")===false){
                 return;
             }
             for(const t of data.topics.filter(x => x.account===a.id && x.share)){
                 push_event({k:"del",id:t.id});
             }
-            data.accounts=data.accounts.filter(x => x!==a);
-            data.rooms=data.rooms.filter(r => r.account!==a.id);
-            data.topics=data.topics.filter(t => t.account!==a.id);
+            data.accounts=[];
+            data.rooms=[];
+            data.topics=[];
+            data.nite=[];
             save_data();
             go("");
+            render();
         })));
+    add_kotowari();
 }
 
 //新規と編集いっしょ
@@ -947,7 +971,7 @@ function show_konomi(room)
 
 //----- 育てる -----
 
-//room=nullならアカウントから追加
+//room=nullなら一覧から追加
 function show_grow(a, room, oya)
 {
     add(app, make_top("もどる", room ? "room/"+room.id : "account/"+a.id), el("h1","", oya ? "話題を育てる" : "話題を作る"));
@@ -1084,11 +1108,9 @@ function render(tomaru)
     if(save_ok===false){
         add(app, el("p","err","このブラウザでは保存できないみたい。閉じると消えるよ。"));
     }
-    const a=find_id(data.accounts,id);
+    const a=data.accounts[0];
     const room=find_id(data.rooms,id);
-    if(page==="account" && a){
-        show_account(a);
-    }else if(page==="newroom" && a){
+    if(page==="newroom" && a){
         show_room_form(a,null);
     }else if(page==="tree" && a){
         show_tree(a);
@@ -1104,6 +1126,8 @@ function render(tomaru)
         show_grow(find_id(data.accounts,room.account), room, find_topic(sub));
     }else if(page==="newtopic" && a){
         show_grow(a,null,null);
+    }else if(a){
+        show_account(a);
     }else{
         show_home();
     }
