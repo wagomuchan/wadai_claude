@@ -104,3 +104,5 @@ button.card:hover{ filter:brightness(.94); }
 .card[aria-pressed=true]{ outline:4px solid var(--ink); outline-offset:-4px; }
 .houkoku{ padding:12px 4px; }
 .list .houkoku button{ width:auto; padding:8px 0; }
+.share{ display:flex; gap:10px; align-items:flex-start; margin:20px 0 0; }
+.share input{ width:22px; height:22px; margin:2px 0 0; flex:none; accent-color:var(--ink); }

@@ -17,15 +17,21 @@ let save_ok=true;
 let osirase="";
 let nite=null;//似てる報告中に選んだid
 let data=load_data();
+let minna=load_minna();
+let is_sending=false;
 
 
 function load_data()
 {
-    const kara={accounts:[],rooms:[],topics:[],nite:[]};
+    const kara={accounts:[],rooms:[],topics:[],nite:[],uid:make_id(),queue:[],batch:null,hidden:[]};
     try{
         const d=JSON.parse(localStorage.getItem(KEY));
         if(d && Array.isArray(d.accounts) && Array.isArray(d.rooms) && Array.isArray(d.topics)){
-            d.nite=d.nite || [];//前のデータにない
+            //前のデータにない
+            d.nite=d.nite || [];
+            d.uid=d.uid || make_id();
+            d.queue=d.queue || [];
+            d.hidden=d.hidden || [];
             return d;
         }
     }catch(e){
@@ -48,6 +54,99 @@ function make_id()
 {
     return Date.now().toString(36)+Math.random().toString(36).slice(2,8);
 }
+
+//----- みんなのデータ -----
+
+function load_minna()
+{
+    const kara={time:0,topics:[],stats:{},merged:{}};
+    if(is_online()===false){
+        return kara;
+    }
+    try{
+        return JSON.parse(localStorage.getItem(MINNA_KEY)) || kara;
+    }catch(e){
+        return kara;
+    }
+}
+
+async function update_minna()
+{
+    if(is_online()===false || Date.now()-minna.time<MINNA_JIKAN){
+        return;
+    }
+    try{
+        const d=await api_load();
+        minna={time:Date.now(),topics:d.topics,stats:d.stats,merged:d.merged};
+        localStorage.setItem(MINNA_KEY,JSON.stringify(minna));
+    }catch(e){
+        console.warn(e);//圏外でも遊べる
+    }
+}
+
+//端末だけの話題は送らない!!
+function is_public(id)
+{
+    const t=find_topic(id);
+    return t ? (!t.account || t.share===true) : false;
+}
+
+function push_event(e)
+{
+    if(is_online()===false){
+        return;
+    }
+    data.queue.push(e);
+    data.queue=data.queue.slice(-500);
+    save_data();
+    if(data.queue.length>=10 || e.k==="topic" || e.k==="del" || e.k==="report"){
+        send_queue();
+    }
+}
+
+async function send_queue()
+{
+    if(is_online()===false || is_sending || (!data.batch && data.queue.length===0)){
+        return;
+    }
+    is_sending=true;
+    //失敗したら同じbidで送り直す
+    if(!data.batch){
+        data.batch={bid:make_id(),events:data.queue.splice(0,50)};
+        save_data();
+    }
+    try{
+        await api_send(data.uid,data.batch.bid,data.batch.events);
+        data.batch=null;
+        save_data();
+    }catch(e){
+        console.warn(e);
+    }
+    is_sending=false;
+}
+
+function get_merged(id, seen=[])
+{
+    for(const k of Object.keys(minna.merged)){
+        if(minna.merged[k]===id && seen.includes(k)===false){
+            seen.push(k);
+            get_merged(k,seen);
+        }
+    }
+    return seen;
+}
+
+//みんなの人気 0.5〜2倍
+function cul_ninki(t)
+{
+    const s=minna.stats[t.id];
+    if(!s){
+        return 1;
+    }
+    const x=(s[1]+s[2]+3)/(s[0]+9)*3;
+    return Math.max(0.5,Math.min(2,x));
+}//finished
+
 
 //文字はtextContentだけ!!
 function el(tag, cls, text, onclick)
@@ -84,7 +183,7 @@ function find_id(r, id)
 
 function find_topic(id)
 {
-    return find_id(TOPICS,id) || find_id(data.topics,id);
+    return find_id(TOPICS,id) || find_id(data.topics,id) || find_id(minna.topics,id);
 }
 
 //KIDS→TOPICS 親が盛り上がるまで出さない
@@ -122,7 +221,7 @@ function mood_class(t)
 
 //----- 似てる報告 -----
 //data.nite=[[id,id],...] 1組1回
-//後でサーバーに送る 何人か溜まったら統合
+//何人か溜まったらサーバーで統合
 
 function is_nite(id1, id2)
 {
@@ -133,6 +232,7 @@ function report_nite(room, id1, id2)
 {
     if(is_nite(id1,id2)===false){
         data.nite.push([id1,id2].sort());
+        if(is_public(id1) && is_public(id2)){ push_event({k:"nite",ids:[id1,id2]}); }
     }
     nite=null;
     osirase="報告したよ。この2つは同時に出ないようにするね";
@@ -145,7 +245,10 @@ function report_nite(room, id1, id2)
 
 function is_ok_topic(t, room)
 {
-    if(is_season(t)===false){
+    if(is_season(t)===false || data.hidden.includes(t.id)){
+        return false;
+    }
+    if(minna.merged[t.id] && find_topic(minna.merged[t.id])){
         return false;
     }
     if(t.oya && room.open.includes(t.oya)===false){
@@ -162,7 +265,14 @@ function is_ok_topic(t, room)
 function get_pool(room)
 {
     const mine=data.topics.filter(t => t.account===room.account);
-    return TOPICS.concat(mine).filter(t => is_ok_topic(t,room));
+    //自分のは2回入れない
+    const hoka=minna.topics.filter(t => !find_id(data.topics,t.id));
+    return TOPICS.concat(mine,hoka).filter(t => is_ok_topic(t,room));
+}
+
+function is_minna(t)
+{
+    return minna.topics.includes(t);
 }
 
 function cul_score(t, room)
@@ -175,8 +285,8 @@ function cul_score(t, room)
     sum+=(room.moods[t.mood] || 0)*0.6;
     //return sum;
     //↑ずっと同じ話題 重みにする
-    const w=Math.exp(Math.max(-4,Math.min(4,sum*0.45)));
-    return (t.account || t.oya || t.from) ? w*3 : w;//新しいの優先
+    const w=Math.exp(Math.max(-4,Math.min(4,sum*0.45)))*cul_ninki(t);
+    return (t.account || is_minna(t) || t.oya || t.from) ? w*3 : w;//新しいの優先
 }
 
 function pick_omomi(r, f)
@@ -274,6 +384,7 @@ function choose_topic(room, id)
     }
     room.now=id;
     room.count++;
+    push_event({k:"cards",ids:room.cards.filter(is_public),pick:is_public(id) ? id : null});
     save_data();
     render();
 }
@@ -284,6 +395,7 @@ function pass_cards(room)
         const t=find_topic(c);
         if(t){ learn(room,t,-0.3); }
     }
+    push_event({k:"cards",ids:room.cards.filter(is_public),pick:null});
     make_cards(room);
     render();
 }
@@ -292,9 +404,17 @@ function rate_topic(room, t, x)
 {
     learn(room,t,x);
     if(x>0 && t.account){ t.hits++; }
-    if(x>0 && KIDS[t.id] && room.open.includes(t.id)===false){
-        room.open.push(t.id);
-        osirase="盛り上がったから、近い話題が"+KIDS[t.id].length+"つ増えたよ";
+    if(x>0){
+        if(is_public(t.id)){ push_event({k:"hit",id:t.id}); }
+        //統合された分もいっしょに
+        let n=0;
+        for(const id of [t.id,...get_merged(t.id)]){
+            if(KIDS[id] && room.open.includes(id)===false){
+                room.open.push(id);
+                n+=KIDS[id].length;
+            }
+        }
+        if(n>0){ osirase="盛り上がったから、近い話題が"+n+"つ増えたよ"; }
     }
     make_cards(room);
     render();
@@ -377,6 +497,9 @@ function show_home()
         go("account/"+a.id);
     };
     add(app, add(f,l,i,add(el("div","btns"),b)));
+    if(is_online()){
+        add(app, el("p","sub","選んだ話題と評価は、みんなの話題をよくするために名前なしで送られるよ。アカウント名や部屋の名前は送らない。"));
+    }
 }//finished
 
 function show_account(a)
@@ -415,6 +538,9 @@ function show_account(a)
         el("button","","アカウントを消す",() => {
             if(confirm("「"+a.name+"」と、トークルーム・育てた話題を全部消す？元には戻せないよ。")===false){
                 return;
+            }
+            for(const t of data.topics.filter(x => x.account===a.id && x.share)){
+                push_event({k:"del",id:t.id});
             }
             data.accounts=data.accounts.filter(x => x!==a);
             data.rooms=data.rooms.filter(r => r.account!==a.id);
@@ -479,6 +605,7 @@ function show_room_form(a, room)
 function get_mark(t)
 {
     if(t.account){ return " / 自分の話題"; }
+    if(is_minna(t)){ return " / みんなの話題"; }
     if(t.oya){ return " / 増えた話題"; }
     if(t.from){ return " / いまの時期"; }
     return "";
@@ -488,7 +615,7 @@ async function share_topic(t, b)
 {
     //自作は文だけ送る
     let url=location.href.split("#")[0];
-    if(!t.account){ url+="#share/"+t.id; }
+    if(find_id(TOPICS,t.id)){ url+="#share/"+t.id; }
     try{
         if(navigator.share){
             await navigator.share({title:"わだい育て",text:t.text,url:url});
@@ -572,7 +699,11 @@ function show_room(room)
         show_talk(room,t);
         return;
     }
-    const cards=room.cards.map(find_topic).filter(x => x);
+    let cards=room.cards.map(find_topic).filter(x => x);
+    if(cards.length<room.cards.length){
+        make_cards(room);//消えた話題があった
+        cards=room.cards.map(find_topic);
+    }
     if(nite!==null && cards.length>=2){
         show_nite(room,cards);
         return;
@@ -620,7 +751,16 @@ function show_talk(room, t)
         el("button","main","盛り上がった",() => rate_topic(room,t,2))));
     add(app, add(el("div","btns"),
         el("button","","この話題を育てる",() => go("grow/"+room.id+"/"+t.id)),
-        el("button","","友だちに送る",e => share_topic(t,e.currentTarget))));
+        el("button","","友だちに送る",e => share_topic(t,e.currentTarget)),
+        is_minna(t) ? el("button","","通報する",() => {
+            if(confirm("この話題を通報する？ もう出てこなくなるよ。")===false){
+                return;
+            }
+            data.hidden.push(t.id);
+            push_event({k:"report",id:t.id});
+            make_cards(room);
+            render();
+        }) : null));
 }
 
 function show_konomi(room)
@@ -686,13 +826,23 @@ function show_grow(a, room, oya)
         }
         //親の相手より広げない!!
         const t={id:make_id(),account:a.id,parent:oya ? oya.id : null,text:text,tags:tag,mood:get_checks(mood)[0],
-            rel:oya ? oya.rel.slice() : (room ? room.rels.slice() : get_checks(rels)),next:[],picks:0,hits:0};
+            rel:oya ? oya.rel.slice() : (room ? room.rels.slice() : get_checks(rels)),next:[],picks:0,hits:0,share:is_online() && share.checked};
         data.topics.push(t);
         save_data();
+        if(t.share){
+            push_event({k:"topic",topic:{id:t.id,parent:t.parent && is_public(t.parent) ? t.parent : null,text:t.text,tag:tag[0],mood:t.mood,rel:t.rel}});
+        }
         go("tree/"+a.id);
     };
     add(f, l, ta, el("p","head","ノリ"), mood, el("p","head","ジャンル"), tags);
     if(rels){ add(f, el("p","head","話せる相手（いくつでも）"), rels); }
+    const share=el("input");
+    if(is_online()){
+        share.type="checkbox";
+        share.checked=true;
+        const l2=el("label","share");
+        add(f, add(l2, share, el("span","","みんなの3択にも出す（作者は載らない。確認してから公開されるよ）")));
+    }
     add(f, err, add(el("div","btns"),b));
     add(app,f);
 }
@@ -722,6 +872,7 @@ function make_node(t, mine)
                 if(k.parent===t.id){ k.parent=t.parent; }
             }
             data.topics=data.topics.filter(x => x!==t);
+            if(t.share){ push_event({k:"del",id:t.id}); }
             for(const r of data.rooms){
                 if(r.now===t.id || r.cards.includes(t.id)){ make_cards(r); }
             }
@@ -811,3 +962,13 @@ window.addEventListener("storage",e => {
 });
 build_kids();
 render();
+save_data();
+update_minna();
+send_queue();
+document.addEventListener("visibilitychange",() => {
+    if(document.hidden){
+        send_queue();
+    }else{
+        update_minna();
+    }
+});

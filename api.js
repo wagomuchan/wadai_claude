@@ -1,0 +1,32 @@
+//みんなのデータとのやりとり
+//データベース変えるときはここだけ直す
+
+const API_URL="";//GASの/execのURL 空なら端末だけで動く
+const MINNA_KEY="wadai_minna_v1";
+const MINNA_JIKAN=10*60*1000;
+
+function is_online()
+{
+    return API_URL!=="";
+}
+
+async function api_load()
+{
+    const res=await fetch(API_URL);
+    const d=await res.json();
+    if(d.ok!==true){ throw new Error("load"); }
+    return {topics:d.topics,stats:d.stats,merged:d.merged};
+}
+
+//application/jsonだとCORSで落ちる
+async function api_send(uid, bid, events)
+{
+    const res=await fetch(API_URL,{
+        method:"POST",
+        headers:{"Content-Type":"text/plain;charset=utf-8"},
+        body:JSON.stringify({uid:uid,bid:bid,events:events}),
+        keepalive:true
+    });
+    const d=await res.json();
+    if(d.ok!==true){ throw new Error("send"); }
+}
