@@ -15,7 +15,15 @@ async function api_load()
     const res=await fetch(API_URL);
     const d=await res.json();
     if(d.ok!==true){ throw new Error("load"); }
-    return {topics:d.topics,stats:d.stats,merged:d.merged};
+    return {topics:d.topics,stats:d.stats,merged:d.merged,kankei:d.kankei || {g:{},k:{}},vec_n:d.vec_n || 0};
+}
+
+async function api_load_vec()
+{
+    const res=await fetch(API_URL+"?vec=1");
+    const d=await res.json();
+    if(d.ok!==true || !d.vec){ throw new Error("vec"); }
+    return d.vec;
 }
 
 //application/jsonだとCORSで落ちる

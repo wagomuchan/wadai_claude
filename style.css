@@ -90,9 +90,6 @@ button.card:hover{ filter:brightness(.94); }
 .rate{ display:grid; grid-template-columns:repeat(3,1fr); gap:8px; }
 .rate button{ padding:12px 4px; }
 
-.bar{ display:grid; grid-template-columns:6em 1fr; gap:8px; align-items:center; font-size:14px; margin:6px 0; }
-.bar i{ display:block; height:12px; background:var(--ink); }
-
 .tree,.tree ul{ list-style:none; margin:0; padding:0; }
 .tree ul{ margin-left:10px; padding-left:14px; border-left:2px solid var(--ink); }
 .tree li{ margin:10px 0; }

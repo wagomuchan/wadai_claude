@@ -10,7 +10,7 @@ const [topics,kids]=new Function("const TOPICS=[],KIDS={};"+src+"\nreturn [TOPIC
 
 const out=[];
 for(const t of topics){
-    const o={id:t.id,text:t.text,tag:t.tags[0],mood:t.mood,rel:t.rel};
+    const o={id:t.id,text:t.text,mood:t.mood,rel:t.rel};
     out.push(o);
     (kids[t.id] || []).forEach((text,k) => {
         out.push({...o,id:t.id+"-"+(k+1),text:text});

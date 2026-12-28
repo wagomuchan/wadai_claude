@@ -1,7 +1,6 @@
 const KEY="wadai_v1";
 const RELS=["家族","友達","恋人","職場","初対面"];
 const MOODS=["笑える","ゆるい","深い","ドキドキ"];
-const TAGS=["食べ物","恋愛","思い出","もしも","価値観","くだらない","趣味","家族","仕事・学校","旅行","未来","ひみつ","エンタメ","暮らし","自分","対決"];
 
 //育てるボタン
 const SODATE=[
@@ -32,6 +31,7 @@ function load_data()
             d.uid=d.uid || make_id();
             d.queue=d.queue || [];
             d.hidden=d.hidden || [];
+            for(const r of d.rooms){ r.rireki=r.rireki || []; }
             return d;
         }
     }catch(e){
@@ -59,15 +59,37 @@ function make_id()
 
 function load_minna()
 {
-    const kara={time:0,topics:[],stats:{},merged:{}};
+    const kara={time:0,topics:[],stats:{},merged:{},kankei:{g:{},k:{}},vec_n:0};
     if(is_online()===false){
         return kara;
     }
     try{
-        return JSON.parse(localStorage.getItem(MINNA_KEY)) || kara;
+        return {...kara,...JSON.parse(localStorage.getItem(MINNA_KEY))};
     }catch(e){
         return kara;
     }
+}
+
+const VEC_KEY="wadai_vec_v1";
+function load_vec()
+{
+    try{
+        set_vec(JSON.parse(localStorage.getItem(VEC_KEY)) || {});
+    }catch(e){
+        console.warn(e);
+    }
+}
+
+//200個増えるか全部そろったら取り直す
+async function update_vec()
+{
+    const n=Object.keys(VEC).length;
+    if(minna.vec_n<n+200 && (minna.vec_n<=n || minna.vec_n<TOPICS.length)){
+        return;
+    }
+    const vec=await api_load_vec();
+    set_vec(vec);
+    localStorage.setItem(VEC_KEY,JSON.stringify(vec));
 }
 
 async function update_minna()
@@ -77,8 +99,9 @@ async function update_minna()
     }
     try{
         const d=await api_load();
-        minna={time:Date.now(),topics:d.topics,stats:d.stats,merged:d.merged};
+        minna={time:Date.now(),topics:d.topics,stats:d.stats,merged:d.merged,kankei:d.kankei,vec_n:d.vec_n};
         localStorage.setItem(MINNA_KEY,JSON.stringify(minna));
+        await update_vec();
     }catch(e){
         console.warn(e);//圏外でも遊べる
     }
@@ -193,7 +216,7 @@ function build_kids()
     for(let i=0;i<n;i++){
         const o=TOPICS[i];
         (KIDS[o.id] || []).forEach((text,k) => {
-            TOPICS.push({id:o.id+"-"+(k+1),oya:o.id,text:text,tags:o.tags,mood:o.mood,rel:o.rel,next:[]});
+            TOPICS.push({id:o.id+"-"+(k+1),oya:o.id,text:text,mood:o.mood,rel:o.rel,next:[]});
         });
     }
 }
@@ -281,18 +304,65 @@ function is_minna(t)
     return minna.topics.includes(t);
 }
 
+//近い話題がウケてたら上がる
 function cul_score(t, room)
 {
     let sum=0;
-    for(const tag of t.tags){
-        sum+=room.tags[tag] || 0;
+    let bunbo=0.3;//データ少ないうちは控えめ
+    for(const [id,x] of room.rireki){
+        const o=find_topic(id);
+        if(!o){ continue; }
+        const near=cul_near(t,o);
+        const w=near*near;
+        sum+=w*x;
+        bunbo+=w;
     }
-    sum=sum/t.tags.length;
-    sum+=(room.moods[t.mood] || 0)*0.6;
     //return sum;
-    //↑ずっと同じ話題 重みにする
-    const w=Math.exp(Math.max(-4,Math.min(4,sum*0.45)))*cul_ninki(t);
+    //↑長く使うほど爆発 割る
+    const ten=sum/bunbo*1.5+(room.moods[t.mood] || 0)/(5+room.count)*2;
+    const w=Math.exp(Math.max(-3,Math.min(3,ten)))*cul_ninki(t)*cul_kankei(t,room);
     return (t.account || is_minna(t) || t.oya || t.from) ? w*3 : w;//新しいの優先
+}
+
+//最近好きだった話題
+function get_suki(room)
+{
+    const ids=room.rireki.filter(x => x[1]>=1).map(x => x[0]).reverse();
+    return [...new Set(ids)].filter(is_public).slice(0,5);
+}
+
+//みんなの選び方 「野菜好きはなぜか失恋も」みたいなの
+function cul_kankei(t, room)
+{
+    const g=minna.kankei.g;
+    if(g[t.id]===undefined){
+        return 1;
+    }
+    let sum=0, n=0;
+    for(const id of get_suki(room)){
+        if(g[id]===undefined){ continue; }
+        sum+=Math.log(minna.kankei.k[g[id]+">"+g[t.id]] || 1);
+        n++;
+    }
+    return n===0 ? 1 : Math.max(0.3,Math.min(4,Math.exp(sum/n*2)));
+}
+
+//いちばん近いやつとの近さ
+function max_near(t, r)
+{
+    let max=0;
+    for(const o of r){
+        max=Math.max(max,cul_near(t,o));
+    }
+    return max;
+}
+
+//rから遠い順にwariだけ残す
+function filter_far(list, r, wari)
+{
+    if(r.length===0){ return list; }
+    const p=shuffle(list.map(t => [t,max_near(t,r)])).sort((a,b) => a[1]-b[1]);
+    return p.slice(0,Math.max(1,Math.ceil(p.length*wari))).map(x => x[0]);
 }
 
 function pick_omomi(r, f)
@@ -318,12 +388,6 @@ function shuffle(r)
     return r;
 }
 
-function filter_min(r, f)
-{
-    const min=Math.min(...r.map(f));
-    return r.filter(x => f(x)===min);
-}
-
 //keep=残すカード
 function make_cards(room, keep=[])
 {
@@ -335,23 +399,20 @@ function make_cards(room, keep=[])
         nokori=pool.filter(t => room.seen.includes(t.id)===false);
     }
     const cards=keep.slice();
-    const talked=room.talked || {};
+    const talked=room.rireki.filter(x => x[1]>-0.3).map(x => find_topic(x[0])).filter(t => t);
     if(keep.some(t => t.id===room.bouken)===false){ room.bouken=null; }
     while(cards.length<3 && nokori.length>0){
-        //同じジャンル並べない
-        const used=cards.map(t => t.tags[0]);
-        let r=nokori.filter(t => used.includes(t.tags[0])===false);
-        if(r.length===0){ r=nokori; }
+        //似てるの並べない
+        let r=filter_far(nokori,cards,0.7);
         const r2=r.filter(t => cards.some(c => is_nite(c.id,t.id))===false);
         if(r2.length>0){ r=r2; }
 
         let t;
         if(cards.length===2){
-            //3枚目は冒険 全然話してないやつ
-            r=filter_min(r, x => talked[x.tags[0]] || 0);
-            r=filter_min(r, x => room.shown[x.tags[0]] || 0);
+            //3枚目は冒険 今まで話したのから遠いやつ
+            r=filter_far(r,talked,0.1);
             t=r[Math.floor(Math.random()*r.length)];
-            room.bouken=talked[t.tags[0]] ? null : t.id;
+            room.bouken=t.id;
         }else{
             t=pick_omomi(r, x => cul_score(x,room));
         }
@@ -361,7 +422,6 @@ function make_cards(room, keep=[])
     for(const t of cards){
         if(keep.includes(t)){ continue; }
         room.seen.push(t.id);
-        room.shown[t.tags[0]]=(room.shown[t.tags[0]] || 0)+1;
     }
     room.cards=shuffle(cards.map(t => t.id));
     room.now=null;
@@ -370,8 +430,9 @@ function make_cards(room, keep=[])
 
 function learn(room, t, x)
 {
-    for(const tag of t.tags){
-        room.tags[tag]=(room.tags[tag] || 0)+x;
+    if(x!==0){
+        room.rireki.push([t.id,x]);
+        room.rireki=room.rireki.slice(-150);
     }
     room.moods[t.mood]=(room.moods[t.mood] || 0)+x;
 }
@@ -383,14 +444,10 @@ function choose_topic(room, id)
         if(!t){ continue; }
         learn(room, t, c===id ? 1 : -0.3);
         if(c===id && t.account){ t.picks++; }
-        if(c===id){
-            room.talked=room.talked || {};//前のデータにない
-            room.talked[t.tags[0]]=(room.talked[t.tags[0]] || 0)+1;
-        }
     }
     room.now=id;
     room.count++;
-    push_event({k:"cards",ids:room.cards.filter(is_public),pick:is_public(id) ? id : null});
+    push_event({k:"cards",ids:room.cards.filter(is_public),pick:is_public(id) ? id : null,heya:room.id});
     save_data();
     render();
 }
@@ -401,7 +458,7 @@ function pass_cards(room)
         const t=find_topic(c);
         if(t){ learn(room,t,-0.3); }
     }
-    push_event({k:"cards",ids:room.cards.filter(is_public),pick:null});
+    push_event({k:"cards",ids:room.cards.filter(is_public),pick:null,heya:room.id});
     make_cards(room);
     render();
 }
@@ -589,7 +646,7 @@ function show_room_form(a, room)
             go("room/"+room.id);
             return;
         }
-        const r={id:make_id(),account:a.id,name:name,rels:rels,tags:{},moods:{},shown:{},seen:[],open:[],cards:[],now:null,count:0};
+        const r={id:make_id(),account:a.id,name:name,rels:rels,rireki:[],moods:{},seen:[],open:[],cards:[],now:null,count:0};
         data.rooms.push(r);
         make_cards(r);
         location.replace("#room/"+r.id);
@@ -728,7 +785,7 @@ function show_room(room)
     const box=el("div","cards");
     for(const c of cards){
         const b=el("button","card "+mood_class(c),"",() => choose_topic(room,c.id));
-        add(b, el("b","",c.text), el("small","",c.mood+" / "+c.tags.join("・")+get_mark(c)+(room.count>0 && c.id===room.bouken ? " / まだ話してないジャンル" : "")));
+        add(b, el("b","",c.text), el("small","",c.mood+get_mark(c)+(room.count>0 && c.id===room.bouken ? " / いつもと違う話題" : "")));
         add(box,b);
     }
     add(app,box);
@@ -772,17 +829,17 @@ function show_talk(room, t)
 
 function show_konomi(room)
 {
-    const r=Object.entries(room.tags).filter(x => x[1]>0).sort((a,b) => b[1]-a[1]).slice(0,5);
-    if(room.count<3 || r.length===0){
+    const ids=room.rireki.filter(x => x[1]>=2).map(x => x[0]).reverse();
+    const r=[...new Set(ids)].map(find_topic).filter(t => t).slice(0,5);
+    if(r.length===0){
         return;
     }
-    add(app, el("h2","","この部屋の好み"));
-    const max=r[0][1];
-    for(const [tag,x] of r){
-        const i=el("i");
-        i.style.width=Math.max(4,x/max*100)+"%";
-        add(app, add(el("div","bar"), el("span","",tag), i));
+    add(app, el("h2","","この部屋でウケた話題"), el("p","sub","これに近い話題が出やすくなってるよ"));
+    const ul=el("ul","next");
+    for(const t of r){
+        add(ul, el("li","",t.text));
     }
+    add(app,ul);
 }//finished
 
 
@@ -809,7 +866,6 @@ function show_grow(a, room, oya)
     }
     const mood=make_checks(MOODS,[oya ? oya.mood : "ゆるい"],"radio","ノリ");
     const rels=room ? null : make_checks(RELS,["家族","友達","恋人"],"checkbox","話せる相手");
-    const tags=make_checks(TAGS, oya ? [oya.tags[0]] : [], "radio","ジャンル");
     const err=el("p","err");
     err.setAttribute("role","alert");
     const b=el("button","main","この話題を植える");
@@ -817,14 +873,9 @@ function show_grow(a, room, oya)
     f.onsubmit=e => {
         e.preventDefault();
         const text=ta.value.trim();
-        const tag=get_checks(tags);
         if(text==="" || (oya && text===oya.text)){
             err.textContent=oya ? "もとの話題から何か変えてみてね" : "話題を書いてね";
             ta.focus();
-            return;
-        }
-        if(tag.length===0){
-            err.textContent="ジャンルを選んでね";
             return;
         }
         if(rels && get_checks(rels).length===0){
@@ -832,16 +883,16 @@ function show_grow(a, room, oya)
             return;
         }
         //親の相手より広げない!!
-        const t={id:make_id(),account:a.id,parent:oya ? oya.id : null,text:text,tags:tag,mood:get_checks(mood)[0],
+        const t={id:make_id(),account:a.id,parent:oya ? oya.id : null,text:text,mood:get_checks(mood)[0],
             rel:oya ? oya.rel.slice() : (room ? room.rels.slice() : get_checks(rels)),next:[],picks:0,hits:0,share:is_online() && share.checked};
         data.topics.push(t);
         save_data();
         if(t.share){
-            push_event({k:"topic",topic:{id:t.id,parent:t.parent && is_public(t.parent) ? t.parent : null,text:t.text,tag:tag[0],mood:t.mood,rel:t.rel}});
+            push_event({k:"topic",topic:{id:t.id,parent:t.parent && is_public(t.parent) ? t.parent : null,text:t.text,mood:t.mood,rel:t.rel}});
         }
         go("tree/"+a.id);
     };
-    add(f, l, ta, el("p","head","ノリ"), mood, el("p","head","ジャンル"), tags);
+    add(f, l, ta, el("p","head","ノリ"), mood);
     if(rels){ add(f, el("p","head","話せる相手（いくつでも）"), rels); }
     const share=el("input");
     if(is_online()){
@@ -968,6 +1019,7 @@ window.addEventListener("storage",e => {
     }
 });
 build_kids();
+load_vec();
 render();
 save_data();
 update_minna();
