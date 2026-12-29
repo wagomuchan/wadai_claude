@@ -5,11 +5,13 @@ const DIM=128;
 const vec_memo=new Map();
 const moji_memo=new Map();
 let vec_ave=null;
+let vec_kazu=0;
 
 function set_vec(vec)
 {
     Object.assign(VEC,vec);
     vec_ave=null;
+    vec_kazu=Object.keys(VEC).length;//毎回数えると重い!!
     vec_memo.clear();
 }
 
@@ -63,7 +65,7 @@ function get_ave()
 function get_vec(t)
 {
     const s=VEC[t.id] || t.vec;
-    if(!s || Object.keys(VEC).length<100){
+    if(!s || vec_kazu<100){
         return null;
     }
     if(vec_memo.has(s)===false){

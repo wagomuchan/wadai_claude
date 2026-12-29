@@ -260,9 +260,15 @@ function find_id(r, id)
     return r.find(x => x.id===id);
 }
 
+//毎回ぜんぶ探すと重い
+const topic_map=new Map();
 function find_topic(id)
 {
-    return find_id(TOPICS,id) || find_id(data.topics,id) || find_id(minna.topics,id);
+    if(topic_map.size!==TOPICS.length){
+        topic_map.clear();
+        for(const t of TOPICS){ topic_map.set(t.id,t); }
+    }
+    return topic_map.get(id) || find_id(data.topics,id) || find_id(minna.topics,id);
 }
 
 //KIDS→TOPICS 親が盛り上がるまで出さない
@@ -364,24 +370,37 @@ function get_kirai(room)
 }
 
 //近い話題がウケてたら上がる
-function cul_score(t, room)
+//話題ごとに調べ直さない 先に1回だけ
+function make_ctx(room)
 {
-    let sum=0;
-    let bunbo=0.3;//データ少ないうちは控えめ
+    const m=new Map();
     for(const [id,x] of room.rireki){
         const o=find_topic(id);
         if(!o){ continue; }
-        const near=cul_near(t,o);
+        const k=m.get(id) || {o:o,sum:0,n:0};
+        k.sum+=x;
+        k.n++;
+        m.set(id,k);
+    }
+    return {rireki:[...m.values()],kirai:get_kirai(room),suki:get_suki(room)};
+}
+
+function cul_score(t, room, ctx=make_ctx(room))
+{
+    let sum=0;
+    let bunbo=0.3;//データ少ないうちは控えめ
+    for(const k of ctx.rireki){
+        const near=cul_near(t,k.o);
         const w=near*near;
-        sum+=w*x;
-        bunbo+=w;
+        sum+=w*k.sum;
+        bunbo+=w*k.n;
     }
     //return sum;
     //↑長く使うほど爆発 割る
     const ten=sum/bunbo*1.5+(room.moods[t.mood] || 0)/(5+room.count)*2;
     //嫌いはいちばん近いので決める 平均だと薄まる
-    const iya=max_near(t, get_kirai(room));
-    const w=Math.exp(Math.max(-3,Math.min(3,ten))-iya*4)*cul_ninki(t)*cul_kankei(t,room);
+    const iya=max_near(t, ctx.kirai);
+    const w=Math.exp(Math.max(-3,Math.min(3,ten))-iya*4)*cul_ninki(t)*cul_kankei(t,ctx.suki);
     return (t.account || is_minna(t) || t.oya || t.from) ? w*3 : w;//新しいの優先
 }
 
@@ -393,14 +412,14 @@ function get_suki(room)
 }
 
 //みんなの選び方 「野菜好きはなぜか失恋も」みたいなの
-function cul_kankei(t, room)
+function cul_kankei(t, suki)
 {
     const g=minna.kankei.g;
     if(g[t.id]===undefined){
         return 1;
     }
     let sum=0, n=0;
-    for(const id of get_suki(room)){
+    for(const id of suki){
         if(g[id]===undefined){ continue; }
         sum+=Math.log(minna.kankei.k[g[id]+">"+g[t.id]] || 1);
         n++;
@@ -428,12 +447,13 @@ function filter_far(list, r, wari)
 
 function pick_omomi(r, f)
 {
+    const w=r.map(f);
     let sum=0;
-    for(const t of r){ sum+=f(t); }
+    for(const x of w){ sum+=x; }
     let x=Math.random()*sum;
-    for(const t of r){
-        x-=f(t);
-        if(x<=0){ return t; }
+    for(let i=0;i<r.length;i++){
+        x-=w[i];
+        if(x<=0){ return r[i]; }
     }
     return r[r.length-1];
 }
@@ -460,7 +480,13 @@ function make_cards(room, keep=[])
         nokori=pool.filter(t => room.seen.includes(t.id)===false);
     }
     const cards=keep.slice();
-    const talked=room.rireki.filter(x => x[1]>-0.3).map(x => find_topic(x[0])).filter(t => t);
+    const talked=[...new Set(room.rireki.filter(x => x[1]>-0.3).map(x => find_topic(x[0])).filter(t => t))];
+    const ctx=make_ctx(room);
+    const memo=new Map();
+    const get_score=t => {
+        if(memo.has(t)===false){ memo.set(t,cul_score(t,room,ctx)); }
+        return memo.get(t);
+    };
     if(keep.some(t => t.id===room.bouken)===false){ room.bouken=null; }
     while(cards.length<3 && nokori.length>0){
         //似てるの並べない
@@ -471,12 +497,12 @@ function make_cards(room, keep=[])
         let t;
         if(cards.length===2 && !room.bouken){
             //3枚目は冒険 今まで話したのから遠いやつ
-            r=filter_far(r,get_kirai(room),0.7);//嫌いに近いのは冒険でも出さない
+            r=filter_far(r,ctx.kirai,0.7);//嫌いに近いのは冒険でも出さない
             r=filter_far(r,talked,0.1);
             t=r[Math.floor(Math.random()*r.length)];
             room.bouken=t.id;
         }else{
-            t=pick_omomi(r, x => cul_score(x,room));
+            t=pick_omomi(r, get_score);
         }
         cards.push(t);
         nokori=nokori.filter(x => x!==t);
