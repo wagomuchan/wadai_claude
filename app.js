@@ -303,6 +303,15 @@ function is_season(t)
     return t.from<=now || now<=t.to;
 }
 
+//過ぎても消えない
+function is_syun(t)
+{
+    if(t.until){
+        return is_old(t)===false;
+    }
+    return Boolean(t.from) && is_season(t);
+}
+
 function mood_class(t)
 {
     return "m"+Math.max(0,MOODS.indexOf(t.mood));
@@ -339,7 +348,7 @@ function is_ok_topic(t, room)
     if(room.iya.includes(t.id)){
         return false;
     }
-    if(is_season(t)===false || is_old(t) || data.hidden.includes(t.id)){
+    if(data.hidden.includes(t.id)){
         return false;
     }
     if(minna.merged[t.id] && find_topic(minna.merged[t.id])){
@@ -401,7 +410,8 @@ function cul_score(t, room, ctx=make_ctx(room))
     //嫌いはいちばん近いので決める 平均だと薄まる
     const iya=max_near(t, ctx.kirai);
     const w=Math.exp(Math.max(-3,Math.min(3,ten))-iya*4)*cul_ninki(t)*cul_kankei(t,ctx.suki);
-    return (t.account || is_minna(t) || t.oya || t.from) ? w*3 : w;//新しいの優先
+    const w2=is_syun(t) ? w*1.5 : w;//旬はちょっとだけ
+    return (t.account || is_minna(t) || t.oya) ? w2*3 : w2;//新しいの優先
 }
 
 //最近好きだった話題
@@ -802,10 +812,10 @@ function show_room_form(a, room)
 function get_mark(t)
 {
     if(t.account){ return " / 自分の話題"; }
-    if(t.until){ return " / いま流行り"; }
+    if(t.until && is_syun(t)){ return " / いま流行り"; }
     if(is_minna(t)){ return " / みんなの話題"; }
     if(t.oya){ return " / 増えた話題"; }
-    if(t.from){ return " / いまの時期"; }
+    if(is_syun(t)){ return " / いまの時期"; }
     return "";
 }
 

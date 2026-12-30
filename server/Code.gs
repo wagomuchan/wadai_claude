@@ -2,7 +2,7 @@
 //1.setupを実行 2.デプロイ→ウェブアプリ(自分として実行/全員)
 
 const TABLES={
-    topics:["id","parent","text","vec","mood","rel","status","created","until"],//untilは時事だけ
+    topics:["id","parent","text","vec","mood","rel","status","created","until"],//untilは旬の終わり 過ぎても消えない
     authors:["id","uid","created"],//外に出さない!!
     stats:["id","shown","picks","hits"],
     nite:["pair","uid","created"],
@@ -30,7 +30,7 @@ const TREND_URL="https://trends.google.com/trending/rss?geo=JP";
 const JIJI_MAX=5;//1日
 const JIJI_TRY=12;//1日何回まで試す
 const GAMAN=12;//混んでるとき何回目でメール(2時間くらい)
-const JIJI_DAYS=7;//何日で消える
+const JIJI_DAYS=7;//旬の長さ
 const EMBED_MODELS=["gemini-embedding-001","gemini-embedding-2"];
 const DIM=128;
 const HEYA_MIN=30;//何部屋から調べる
@@ -273,7 +273,7 @@ function get_day(plus=0)
 
 function is_alive(t)
 {
-    return t.status==="公開" && (!t.until || t.until>=get_day());
+    return t.status==="公開";
 }
 
 function check_topic(t)
