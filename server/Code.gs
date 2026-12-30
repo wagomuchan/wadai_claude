@@ -296,10 +296,10 @@ function run_events(db, uid, events)
     const is_known=id => typeof id==="string" && (OFFICIAL.test(id) || Object.prototype.hasOwnProperty.call(by_id,id));
 
     const plus={};
-    const count=(id,key) => {
+    const count=(id,key,w=1) => {
         if(is_known(id)===false){ return; }
         plus[id]=plus[id] || {shown:0,picks:0,hits:0};
-        plus[id][key]++;
+        plus[id][key]+=w;
     };
     let today=authors.filter(a => a.uid===uid && Date.parse(now)-Date.parse(a.created)<86400000).length;
     const pairs=[];
@@ -316,7 +316,9 @@ function run_events(db, uid, events)
                 log.push({created:now,ids:ids.join("|"),pick:ids.includes(e.pick) ? e.pick : "",heya:e.heya});
             }
         }else if(e.k==="hit"){
-            count(e.id,"hits");
+            //いつも盛り上がったを押す人は軽い
+            const w=typeof e.w==="number" && e.w>=0 && e.w<=1 ? e.w : 1;
+            count(e.id,"hits",w);
         }else if(e.k==="topic" && check_topic(e.topic) && !by_id[e.topic.id] && today<TOPIC_DAY){
             const t=e.topic;
             const row={id:t.id,parent:is_known(t.parent) ? t.parent : "",text:t.text.trim(),vec:"",mood:t.mood,
@@ -362,7 +364,7 @@ function save_stats(db, plus)
         const s=stats[id] || {id:id,shown:0,picks:0,hits:0};
         s.shown+=p.shown;
         s.picks+=p.picks;
-        s.hits+=p.hits;
+        s.hits=Math.round((Number(s.hits)+p.hits)*100)/100;
         stats[id]=s;
     }
     if(Object.keys(plus).length>0){

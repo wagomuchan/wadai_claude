@@ -373,9 +373,43 @@ function is_minna(t)
     return minna.topics.includes(t);
 }
 
-function get_kirai(room)
+//評価ボタンの記録か 0はふつう
+function is_hyoka(x)
 {
-    return room.rireki.filter(x => x[1]<=-2).map(x => find_topic(x[0])).filter(t => t);
+    return x[2]===undefined && (x[1]===2 || x[1]===0 || x[1]===-2);
+}
+
+//押し方のクセ [微妙,ふつう,盛り上がった]
+function get_kuse()
+{
+    const r=[2,2,2];//最初は半々くらいに
+    for(const room of data.rooms){
+        for(const x of room.rireki){
+            if(is_hyoka(x)){ r[x[1]/2+1]++; }
+        }
+    }
+    return r;
+}
+
+//いつもよりどれだけ良いか クセがなければ -2 0 2 のまま
+function cul_hyoka(x, kuse)
+{
+    const k=x/2+1;
+    const sum=kuse[0]+kuse[1]+kuse[2];
+    let sita=kuse[k]/2;
+    for(let i=0;i<k;i++){ sita+=kuse[i]; }
+    const max=x===0 ? 1 : 2;//ふつうは控えめ
+    return Math.max(-max,Math.min(max,(sita/sum-0.5)*6));
+}
+
+function get_ten(x, kuse)
+{
+    return is_hyoka(x) ? cul_hyoka(x[1],kuse) : x[1];
+}
+
+function get_kirai(room, kuse=get_kuse())
+{
+    return room.rireki.filter(x => get_ten(x,kuse)<=-1.5).map(x => find_topic(x[0])).filter(t => t);
 }
 
 //近い話題がウケてたら上がる
@@ -383,15 +417,17 @@ function get_kirai(room)
 function make_ctx(room)
 {
     const m=new Map();
-    for(const [id,x] of room.rireki){
+    const kuse=get_kuse();
+    for(const x of room.rireki){
+        const id=x[0];
         const o=find_topic(id);
         if(!o){ continue; }
         const k=m.get(id) || {o:o,sum:0,n:0};
-        k.sum+=x;
+        k.sum+=get_ten(x,kuse);
         k.n++;
         m.set(id,k);
     }
-    return {rireki:[...m.values()],kirai:get_kirai(room),suki:get_suki(room)};
+    return {rireki:[...m.values()],kirai:get_kirai(room,kuse),suki:get_suki(room)};
 }
 
 function cul_score(t, room, ctx=make_ctx(room))
@@ -595,10 +631,14 @@ function pass_cards(room)
 
 function rate_topic(room, t, x)
 {
-    learn(room,t,x);
+    const ten=cul_hyoka(x,get_kuse());
+    room.rireki.push([t.id,x]);
+    room.rireki=room.rireki.slice(-150);
+    room.moods[t.mood]=(room.moods[t.mood] || 0)+ten;
     if(x>0 && t.account){ t.hits++; }
-    if(x>0){
-        if(is_public(t.id)){ push_event({k:"hit",id:t.id}); }
+    //いつも微妙の人のふつうは うれしい
+    if(x>0 || ten>=0.8){
+        if(is_public(t.id)){ push_event({k:"hit",id:t.id,w:Math.round(ten*50)/100}); }
         //統合された分もいっしょに
         let n=0;
         for(const id of [t.id,...get_merged(t.id)]){
@@ -607,7 +647,7 @@ function rate_topic(room, t, x)
                 n+=KIDS[id].length;
             }
         }
-        if(n>0){ osirase="盛り上がったから、近い話題が"+n+"つ増えたよ"; }
+        if(n>0){ osirase=(x>0 ? "盛り上がったから" : "いつもより反応がよかったから")+"、近い話題が"+n+"つ増えたよ"; }
     }
     make_cards(room);
     render();
