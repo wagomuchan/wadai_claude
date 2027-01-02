@@ -413,6 +413,18 @@ function get_kirai(room, kuse=get_kuse())
 }
 
 //近い話題がウケてたら上がる
+//まとめて足した話題 多くても全部で30個ぶんの出やすさ
+const ADD_MAX=30;
+const add_kazu={};
+for(const t of TOPICS){
+    if(t.add){ add_kazu[t.add]=(add_kazu[t.add] || 0)+1; }
+}
+
+function cul_add(t)
+{
+    return t.add ? Math.min(1,ADD_MAX/add_kazu[t.add]) : 1;
+}
+
 //話題ごとに調べ直さない 先に1回だけ
 function make_ctx(room)
 {
@@ -433,19 +445,19 @@ function make_ctx(room)
 function cul_score(t, room, ctx=make_ctx(room))
 {
     let sum=0;
-    let bunbo=0.3;//データ少ないうちは控えめ
+    let bunbo=0.05;//データ少ないうちは控えめ
     for(const k of ctx.rireki){
         const near=cul_near(t,k.o);
-        const w=near*near;
+        const w=near*near*near;//2乗だと遠いのまで混ざる
         sum+=w*k.sum;
         bunbo+=w*k.n;
     }
     //return sum;
     //↑長く使うほど爆発 割る
-    const ten=sum/bunbo*1.5+(room.moods[t.mood] || 0)/(5+room.count)*2;
+    const ten=sum/bunbo*4+(room.moods[t.mood] || 0)/(5+room.count)*2;
     //嫌いはいちばん近いので決める 平均だと薄まる
     const iya=max_near(t, ctx.kirai);
-    const w=Math.exp(Math.max(-3,Math.min(3,ten))-iya*4)*cul_ninki(t)*cul_kankei(t,ctx.suki);
+    const w=Math.exp(Math.max(-3,Math.min(3,ten))-iya*4)*cul_ninki(t)*cul_add(t)*cul_kankei(t,ctx.suki);
     const w2=is_syun(t) ? w*1.5 : w;//旬はちょっとだけ
     return (t.account || is_minna(t) || t.oya) ? w2*3 : w2;//新しいの優先
 }
@@ -544,8 +556,8 @@ function make_cards(room, keep=[])
         if(cards.length===2 && !room.bouken){
             //3枚目は冒険 今まで話したのから遠いやつ
             r=filter_far(r,ctx.kirai,0.7);//嫌いに近いのは冒険でも出さない
-            r=filter_far(r,talked,0.1);
-            t=r[Math.floor(Math.random()*r.length)];
+            r=filter_far(r,talked,0.25);
+            t=pick_omomi(r, get_score);//何回も選ばれてないのは減らす
             room.bouken=t.id;
         }else{
             t=pick_omomi(r, get_score);
